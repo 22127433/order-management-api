@@ -58,10 +58,11 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
         assertThat(spec.at("/info/title").asText()).isEqualTo("Order Management API");
         for (String path : List.of("/api/auth/register", "/api/auth/login", "/api/products", "/api/products/{id}", "/api/products/{id}/restock",
                 "/api/products/{id}/stock-movements", "/api/products/{id}/adjust-stock", "/api/products/{id}/availability", "/api/admin/products", "/api/orders", "/api/orders/{id}",
-                "/api/orders/{id}/confirm", "/api/orders/{id}/ship", "/api/orders/{id}/deliver", "/api/orders/{id}/cancel")) {
+                "/api/orders/{id}/confirm", "/api/orders/{id}/ship", "/api/orders/{id}/deliver", "/api/orders/{id}/cancel",
+                "/api/orders/{id}/status-history")) {
             assertThat(spec.path("paths").has(path)).as(path).isTrue();
         }
-        assertThat(spec.path("paths").size()).isEqualTo(15);
+        assertThat(spec.path("paths").size()).isEqualTo(16);
         int operations = 0;
         for (JsonNode path : spec.path("paths")) {
             for (JsonNode operation : path) {
@@ -73,7 +74,7 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
                 }
             }
         }
-        assertThat(operations).isEqualTo(19);
+        assertThat(operations).isEqualTo(20);
         assertReferencesResolve(spec, spec);
     }
 
@@ -274,10 +275,11 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
                 post /api/orders 201 CreateOrderRequest OrderResponse CUSTOMER false
                 get /api/orders 200 - OrderSummaryResponse CUSTOMER true
                 get /api/orders/{id} 200 - OrderResponse CUSTOMER false
-                post /api/orders/{id}/confirm 200 - OrderResponse ADMIN false
-                post /api/orders/{id}/ship 200 - OrderResponse ADMIN false
-                post /api/orders/{id}/deliver 200 - OrderResponse ADMIN false
-                post /api/orders/{id}/cancel 200 - OrderResponse ADMIN false
+                get /api/orders/{id}/status-history 200 - OrderStatusHistoryResponse CUSTOMER true
+                post /api/orders/{id}/confirm 200 OrderStatusChangeRequest OrderResponse ADMIN false
+                post /api/orders/{id}/ship 200 OrderStatusChangeRequest OrderResponse ADMIN false
+                post /api/orders/{id}/deliver 200 OrderStatusChangeRequest OrderResponse ADMIN false
+                post /api/orders/{id}/cancel 200 OrderStatusChangeRequest OrderResponse ADMIN false
                 """;
         for (String line : contracts.strip().split("\\R")) {
             String[] contract = line.strip().split(" ");
@@ -309,6 +311,34 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
                 }
                 assertThat(schema.path("$ref").asText()).as(line).isEqualTo("#/components/schemas/" + contract[4]);
             }
+        }
+    }
+
+    @Test
+    void statusHistoryDocumentsReadOnlyOwnershipActorsAndOptionalTransitionReason() {
+        JsonNode spec = specification();
+        JsonNode path = spec.path("paths").path("/api/orders/{id}/status-history");
+        assertThat(path.size()).isEqualTo(1);
+        JsonNode history = path.path("get");
+        assertThat(history.path("description").asText()).contains("CUSTOMER", "ADMIN", "404", "No backfill", "id ASC");
+        for (String code : List.of("200", "400", "401", "403", "404", "500")) {
+            assertThat(history.path("responses").has(code)).as(code).isTrue();
+        }
+        assertThat(parameter(history, "size").at("/schema/maximum").asInt()).isEqualTo(100);
+        assertThat(parameter(history, "page").at("/schema/default").asInt()).isZero();
+        JsonNode event = spec.at("/components/schemas/OrderStatusHistoryResponse/properties");
+        assertThat(event.size()).isEqualTo(7);
+        for (String field : List.of("orderId", "previousStatus", "newStatus", "changedAt", "performedById", "reason")) {
+            assertThat(event.has(field)).as(field).isTrue();
+        }
+        assertThat(event.has("email")).isFalse();
+        assertThat(event.has("passwordHash")).isFalse();
+        assertThat(spec.at("/components/schemas/OrderStatusChangeRequest/properties").size()).isEqualTo(1);
+        assertThat(spec.at("/components/schemas/OrderStatusChangeRequest/properties/reason/maxLength").asInt()).isEqualTo(500);
+        for (String action : List.of("confirm", "ship", "deliver", "cancel")) {
+            JsonNode transition = spec.path("paths").path("/api/orders/{id}/" + action).path("post");
+            assertThat(transition.path("requestBody").path("required").asBoolean()).isFalse();
+            assertThat(transition.path("description").asText()).contains("Optional JSON reason");
         }
     }
 

@@ -43,6 +43,7 @@ class OrderServiceTest {
     @Mock private OrderRepository orderRepository;
     @Mock private ProductRepository productRepository;
     @Mock private StockMovementRepository stockMovementRepository;
+    @Mock private OrderStatusHistoryRepository statusHistoryRepository;
     @Mock private CurrentUser currentUser;
     @Mock private UserRepository users;
     @InjectMocks private OrderService service;
@@ -104,6 +105,12 @@ class OrderServiceTest {
         assertThat(movements.getAllValues()).extracting(StockMovement::getStockBefore).containsExactly(10, 5);
         assertThat(movements.getAllValues()).extracting(StockMovement::getStockAfter).containsExactly(7, 3);
         assertThat(movements.getAllValues()).allSatisfy(m -> assertThat(m.getReferenceOrder().getId()).isEqualTo(10L));
+        ArgumentCaptor<OrderStatusHistory> history = ArgumentCaptor.forClass(OrderStatusHistory.class);
+        verify(statusHistoryRepository).save(history.capture());
+        assertThat(history.getValue().getPreviousStatus()).isNull();
+        assertThat(history.getValue().getNewStatus()).isEqualTo(OrderStatus.CREATED);
+        assertThat(history.getValue().getPerformedBy().getId()).isEqualTo(1L);
+        assertThat(history.getValue().getChangedAt()).isEqualTo(response.createdAt());
     }
 
     @Test
@@ -120,7 +127,7 @@ class OrderServiceTest {
         var locks = inOrder(productRepository);
         locks.verify(productRepository).findByIdForUpdate(1L);
         locks.verify(productRepository).findByIdForUpdate(2L);
-        verifyNoInteractions(orderRepository, stockMovementRepository);
+        verifyNoInteractions(orderRepository, stockMovementRepository, statusHistoryRepository);
     }
 
     @Test
@@ -260,6 +267,11 @@ class OrderServiceTest {
 
         assertThat(result.status()).isEqualTo(target);
         assertThat(order.getStatus()).isEqualTo(target);
+        ArgumentCaptor<OrderStatusHistory> history = ArgumentCaptor.forClass(OrderStatusHistory.class);
+        verify(statusHistoryRepository).save(history.capture());
+        assertThat(history.getValue().getPreviousStatus()).isEqualTo(source);
+        assertThat(history.getValue().getNewStatus()).isEqualTo(target);
+        assertThat(history.getValue().getReason()).isNull();
         assertThat(result.totalAmount()).isEqualByComparingTo("29.97");
         assertThat(result.items().getFirst().unitPrice()).isEqualByComparingTo("9.99");
         assertThat(result.items().getFirst().quantity()).isEqualTo(3);
@@ -288,7 +300,7 @@ class OrderServiceTest {
         assertThat(order.getStatus()).isEqualTo(source);
         assertThat(product.getStockQuantity()).isEqualTo(7);
         verify(orderRepository).findByIdForUpdate(1L);
-        verifyNoInteractions(productRepository, stockMovementRepository);
+        verifyNoInteractions(productRepository, stockMovementRepository, statusHistoryRepository);
     }
 
     @Test
@@ -303,6 +315,58 @@ class OrderServiceTest {
 
         assertThat(response.totalAmount()).isEqualByComparingTo("29.97");
         assertThat(response.items().getFirst().unitPrice()).isEqualByComparingTo("9.99");
+    }
+
+    @Test
+    void cancellationHistoryUsesActorAndTrimmedReason() {
+        CustomerOrder order = persistedOrder(product(1L, "1.00", 10), OrderStatus.CREATED);
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(order));
+        when(productRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(product(1L, "1.00", 7)));
+        service.cancel(1L, "  Customer requested cancellation  ");
+        ArgumentCaptor<OrderStatusHistory> history = ArgumentCaptor.forClass(OrderStatusHistory.class);
+        verify(statusHistoryRepository).save(history.capture());
+        assertThat(history.getValue().getPreviousStatus()).isEqualTo(OrderStatus.CREATED);
+        assertThat(history.getValue().getNewStatus()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(history.getValue().getPerformedBy().getId()).isEqualTo(1L);
+        assertThat(history.getValue().getReason()).isEqualTo("Customer requested cancellation");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "\n\t"})
+    void invalidTransitionReasonIsRejectedBeforeLocks(String reason) {
+        assertThatThrownBy(() -> service.confirm(1L, reason)).isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.ship(1L, reason)).isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.deliver(1L, reason)).isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.cancel(1L, reason)).isInstanceOf(BadRequestException.class);
+        verifyNoInteractions(orderRepository, productRepository, statusHistoryRepository);
+    }
+
+    @Test
+    void customerHistoryChecksOwnershipBeforeQueryingEvents() {
+        when(currentUser.isAdmin()).thenReturn(false);
+        when(orderRepository.findByIdAndUserId(99L, 1L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.statusHistory(99L, new OrderStatusHistoryQuery(0, 20)))
+                .isInstanceOf(ResourceNotFoundException.class);
+        verify(orderRepository, never()).findById(any());
+        verifyNoInteractions(statusHistoryRepository);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void accessibleHistoryReturnsPagedDtos(boolean admin) {
+        when(currentUser.isAdmin()).thenReturn(admin);
+        CustomerOrder order = persistedOrder(product(1L, "1.00", 10), OrderStatus.CREATED);
+        if (admin) { when(orderRepository.findById(1L)).thenReturn(Optional.of(order)); }
+        else { when(orderRepository.findByIdAndUserId(1L, 1L)).thenReturn(Optional.of(order)); }
+        var query = new OrderStatusHistoryQuery(0, 20);
+        var history = OrderStatusHistory.created(order, TestSecurity.user(1L));
+        when(statusHistoryRepository.findByOrderId(1L, query.pageable()))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(history), query.pageable(), 1));
+        var response = service.statusHistory(1L, query);
+        assertThat(response.totalElements()).isEqualTo(1);
+        assertThat(response.content().getFirst().orderId()).isEqualTo(1L);
+        assertThat(response.content().getFirst().performedById()).isEqualTo(1L);
+        assertThat(response.content().getFirst().newStatus()).isEqualTo(OrderStatus.CREATED);
     }
 
     private CustomerOrder persistedOrder(Product product, OrderStatus status) {

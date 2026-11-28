@@ -297,6 +297,7 @@ class OrderIdempotencyIT extends com.example.ordermanagement.support.Authenticat
     private void assertCommitted(long productId, int expectedStock) {
         assertThat(count("order_idempotency")).isEqualTo(1);
         assertThat(count("customer_orders")).isEqualTo(1);
+        assertThat(count("order_status_history")).isEqualTo(1 + countCancellations());
         assertThat(count("order_items")).isEqualTo(1);
         assertThat(deductions()).isEqualTo(1);
         assertThat(products.getById(productId).stockQuantity()).isEqualTo(expectedStock);
@@ -305,9 +306,14 @@ class OrderIdempotencyIT extends com.example.ordermanagement.support.Authenticat
     private void assertRolledBack(long productId, int expectedStock) {
         assertThat(count("order_idempotency")).isZero();
         assertThat(count("customer_orders")).isZero();
+        assertThat(count("order_status_history")).isZero();
         assertThat(count("order_items")).isZero();
         assertThat(deductions()).isZero();
         assertThat(products.getById(productId).stockQuantity()).isEqualTo(expectedStock);
+    }
+
+    private long countCancellations() {
+        return jdbc.queryForObject("SELECT count(*) FROM customer_orders WHERE status='CANCELLED'", Long.class);
     }
 
     private <T> ConcurrentResults<T> overlap(Supplier<T> first, Supplier<T> second, boolean rollbackFirst) throws Exception {

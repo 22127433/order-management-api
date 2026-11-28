@@ -630,3 +630,68 @@ POST {{baseUrl}}/api/products/{{keyboardId}}/adjust-stock
 Content-Type: application/json
 
 {"delta":1,"reason":"Stock count correction"}
+
+### 105. CUSTOMER Read Own Order Status History -> 200; recording order, actor IDs and optional reasons
+GET {{baseUrl}}/api/orders/{{fulfillmentOrderId}}/status-history?page=0&size=20
+Authorization: Bearer {{customerToken}}
+
+### 106. ADMIN Read Any Order Status History -> 200; legacy orders can have empty/partial history
+GET {{baseUrl}}/api/orders/{{fulfillmentOrderId}}/status-history?page=0&size=2
+Authorization: Bearer {{adminToken}}
+
+### 107. Another CUSTOMER Cannot Read History -> 404; run loginOtherCustomer first
+GET {{baseUrl}}/api/orders/{{fulfillmentOrderId}}/status-history
+Authorization: Bearer {{loginOtherCustomer.response.body.$.accessToken}}
+
+### 108. Anonymous Cannot Read Order History -> 401
+GET {{baseUrl}}/api/orders/{{fulfillmentOrderId}}/status-history
+
+### 109. Create an Order to Demonstrate Optional Lifecycle Reasons -> 201 if enough active stock
+# @name createHistoryOrder
+# Reuse this key only for retries (200); change it for a NEW intended order.
+POST {{baseUrl}}/api/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+Idempotency-Key: history-demo-{{keyboardId}}
+
+{"items":[{"productId":{{keyboardId}},"quantity":1}]}
+
+### 110. ADMIN Confirm With Reason -> 200; repeat -> 409 with no additional event
+POST {{baseUrl}}/api/orders/{{createHistoryOrder.response.body.$.id}}/confirm
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"reason":"Payment verified"}
+
+### 111. ADMIN Ship Without Body -> 200; backward compatible, reason=null
+POST {{baseUrl}}/api/orders/{{createHistoryOrder.response.body.$.id}}/ship
+Authorization: Bearer {{adminToken}}
+
+### 112. ADMIN Deliver With Reason -> 200; stock unchanged
+POST {{baseUrl}}/api/orders/{{createHistoryOrder.response.body.$.id}}/deliver
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"reason":"Delivery confirmed by customer"}
+
+### 113. Inspect Four Committed Events -> 200; creation actor CUSTOMER, transition actor ADMIN
+GET {{baseUrl}}/api/orders/{{createHistoryOrder.response.body.$.id}}/status-history?page=0&size=20
+Authorization: Bearer {{customerToken}}
+
+### 114. Reject Blank Transition Reason -> 400 before attempting a transition
+POST {{baseUrl}}/api/orders/{{createHistoryOrder.response.body.$.id}}/confirm
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"reason":" "}
+
+### 115. Reject Forged History Actor -> 400; actor is always the principal
+POST {{baseUrl}}/api/orders/{{createHistoryOrder.response.body.$.id}}/confirm
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"reason":"Verified","performedById":1}
+
+### 116. History Has No DELETE Endpoint -> 405 for ADMIN; events remain
+DELETE {{baseUrl}}/api/orders/{{createHistoryOrder.response.body.$.id}}/status-history
+Authorization: Bearer {{adminToken}}

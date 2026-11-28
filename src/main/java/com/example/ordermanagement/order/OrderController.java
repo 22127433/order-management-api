@@ -116,44 +116,66 @@ public class OrderController {
         return orderService.getById(id);
     }
 
+    @GetMapping("/{id}/status-history")
+    @Operation(summary = "Get order status history", description = "CUSTOMER: own orders only; another user's order returns 404. "
+            + "ADMIN: any order, including legacy unowned orders. Read-only events are paginated in recording order (id ASC), "
+            + "with UTC timestamps, actor user IDs and optional reasons. page is zero-based, size is 1-100 and page*size must fit an int. "
+            + "Creation records null -> CREATED; successful transitions record old/new status atomically with the order. "
+            + "No backfill: legacy orders can have empty or partial history. Idempotent creation replays do not add events.")
+    @ApiResponse(responseCode = "200", description = "Order status event page; empty history is valid", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound")
+    public PageResponse<OrderStatusHistoryResponse> statusHistory(@PathVariable @Positive Long id,
+            @Parameter(description = "Zero-based page number") @RequestParam(defaultValue = "0") @Min(0) int page,
+            @Parameter(description = "Page size from 1 to 100") @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return orderService.statusHistory(id, new OrderStatusHistoryQuery(page, size));
+    }
+
     @PostMapping("/{id}/confirm")
     @Operation(summary = "Confirm an order", description = "ADMIN only. Only CREATED → CONFIRMED. Locks the order; does not deduct stock again. "
-            + "Repeated or invalid transitions return 409.")
+            + "Repeated or invalid transitions return 409. Optional JSON reason (nonblank, at most 500 characters); "
+            + "omitting the body preserves existing behavior. Status and actor/reason history commit together.")
     @ApiResponse(responseCode = "200", description = "Confirmed order", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound")
     @ApiResponse(responseCode = "409", ref = "#/components/responses/Conflict")
-    public OrderResponse confirm(@PathVariable @Positive Long id) {
-        return orderService.confirm(id);
+    public OrderResponse confirm(@PathVariable @Positive Long id,
+            @Valid @RequestBody(required = false) OrderStatusChangeRequest request) {
+        return request == null ? orderService.confirm(id) : orderService.confirm(id, request.reason());
     }
 
     @PostMapping("/{id}/ship")
     @Operation(summary = "Mark an order as shipped", description = "ADMIN only. Only CONFIRMED → SHIPPED. Records handover state, "
-            + "without a carrier integration or additional stock deduction. Repeated/invalid transitions return 409.")
+            + "without a carrier integration or additional stock deduction. Repeated/invalid transitions return 409. "
+            + "Optional JSON reason (nonblank, at most 500 characters); status and history commit together.")
     @ApiResponse(responseCode = "200", description = "Shipped order", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound")
     @ApiResponse(responseCode = "409", ref = "#/components/responses/Conflict")
-    public OrderResponse ship(@PathVariable @Positive Long id) {
-        return orderService.ship(id);
+    public OrderResponse ship(@PathVariable @Positive Long id,
+            @Valid @RequestBody(required = false) OrderStatusChangeRequest request) {
+        return request == null ? orderService.ship(id) : orderService.ship(id, request.reason());
     }
 
     @PostMapping("/{id}/deliver")
     @Operation(summary = "Mark an order as delivered", description = "ADMIN only. Only SHIPPED → DELIVERED. No stock change. "
-            + "DELIVERED is terminal; repeated/invalid transitions return 409.")
+            + "DELIVERED is terminal; repeated/invalid transitions return 409. "
+            + "Optional JSON reason (nonblank, at most 500 characters); status and history commit together.")
     @ApiResponse(responseCode = "200", description = "Delivered order", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound")
     @ApiResponse(responseCode = "409", ref = "#/components/responses/Conflict")
-    public OrderResponse deliver(@PathVariable @Positive Long id) {
-        return orderService.deliver(id);
+    public OrderResponse deliver(@PathVariable @Positive Long id,
+            @Valid @RequestBody(required = false) OrderStatusChangeRequest request) {
+        return request == null ? orderService.deliver(id) : orderService.deliver(id, request.reason());
     }
 
     @PostMapping("/{id}/cancel")
     @Operation(summary = "Cancel a newly created order", description = "ADMIN only. Only CREATED → CANCELLED. Locks the order first, "
             + "then products by ascending ID. Stock restoration, cancellation movements, and state change commit together. "
-            + "Cancellation restores stock once; repeated cancellation or cancelling any other state returns 409.")
+            + "Cancellation restores stock once; repeated cancellation or cancelling any other state returns 409. "
+            + "Optional JSON reason (nonblank, at most 500 characters); status, stock, movements and status history commit together.")
     @ApiResponse(responseCode = "200", description = "Cancelled order", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "404", ref = "#/components/responses/NotFound")
     @ApiResponse(responseCode = "409", ref = "#/components/responses/Conflict")
-    public OrderResponse cancel(@PathVariable @Positive Long id) {
-        return orderService.cancel(id);
+    public OrderResponse cancel(@PathVariable @Positive Long id,
+            @Valid @RequestBody(required = false) OrderStatusChangeRequest request) {
+        return request == null ? orderService.cancel(id) : orderService.cancel(id, request.reason());
     }
 }
