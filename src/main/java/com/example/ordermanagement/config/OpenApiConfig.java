@@ -5,10 +5,13 @@ import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.examples.Example;
+import io.swagger.v3.oas.models.headers.Header;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
@@ -17,9 +20,32 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 
 @Configuration(proxyBeanMethods = false)
 public class OpenApiConfig {
+    @Bean
+    OpenApiCustomizer correlationDocumentation() {
+        return api -> {
+            api.getComponents().getResponses().values().forEach(this::addCorrelationHeader);
+            api.getPaths().values().forEach(path -> path.readOperations().forEach(operation -> {
+                operation.addParametersItem(new Parameter()
+                        .in("header").name("X-Correlation-ID").required(false)
+                        .description("Optional canonical UUID for request diagnostics, independent of Idempotency-Key. "
+                                + "Absent, invalid or multiple values are replaced with a generated UUID. Returned on responses.")
+                        .schema(new StringSchema().format("uuid")));
+                operation.getResponses().values().stream().filter(response -> response.get$ref() == null)
+                        .forEach(this::addCorrelationHeader);
+            }));
+        };
+    }
+
+    private void addCorrelationHeader(ApiResponse response) {
+        response.addHeaderObject("X-Correlation-ID", new Header()
+                .description("Request diagnostic UUID; use it to find server logs. Not an authentication or idempotency key.")
+                .schema(new StringSchema().format("uuid")));
+    }
+
     @Bean
     OpenAPI orderManagementOpenApi() {
         OpenAPI api = new OpenAPI()

@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import com.example.ordermanagement.observability.SafeFailureLog;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
@@ -32,7 +33,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(AuthenticationException.class)
     ResponseEntity<Object> handleAuthentication(AuthenticationException exception, HttpServletRequest request) {
         if (exception instanceof AuthenticationServiceException) {
-            LOG.error("Authentication backend failure for {}", request.getRequestURI(), exception);
+            logFailure(exception);
             return error(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred", request.getRequestURI(), List.of());
         }
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).header("WWW-Authenticate", "Bearer")
@@ -53,6 +54,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ConflictException.class)
     ResponseEntity<Object> handleConflict(ConflictException exception, HttpServletRequest request) {
+        LOG.warn("event=request_rejected category=business_conflict");
         return error(HttpStatus.CONFLICT, exception.getMessage(), request.getRequestURI(), List.of());
     }
 
@@ -72,6 +74,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler({PessimisticLockingFailureException.class, OptimisticLockingFailureException.class})
     ResponseEntity<Object> handleLockConflict(Exception exception, HttpServletRequest request) {
+        LOG.warn("event=request_rejected category=lock_conflict");
         return error(HttpStatus.CONFLICT, "Resource is busy; retry the request",
                 request.getRequestURI(), List.of());
     }
@@ -79,6 +82,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<Object> handleIntegrityConflict(DataIntegrityViolationException exception,
                                                    HttpServletRequest request) {
+        LOG.warn("event=request_rejected category=data_conflict");
         return error(HttpStatus.CONFLICT, "Operation conflicts with existing data",
                 request.getRequestURI(), List.of());
     }
@@ -95,6 +99,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(Exception exception, Object body,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        if (status.is5xxServerError()) { logFailure(exception); }
         String message = status.is5xxServerError() ? "An unexpected error occurred"
                 : body instanceof ProblemDetail problem && problem.getDetail() != null
                 ? problem.getDetail() : "Invalid HTTP request";
@@ -103,9 +108,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<Object> handleUnexpected(Exception exception, HttpServletRequest request) {
-        LOG.error("Unexpected failure for {} {}", request.getMethod(), request.getRequestURI(), exception);
+        logFailure(exception);
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred",
                 request.getRequestURI(), List.of());
+    }
+
+    private void logFailure(Exception exception) {
+        LOG.error("event=request_failed exceptionType={} location={}", exception.getClass().getSimpleName(),
+                SafeFailureLog.location(exception));
     }
 
     private ResponseEntity<Object> error(HttpStatus status, String message, String path,

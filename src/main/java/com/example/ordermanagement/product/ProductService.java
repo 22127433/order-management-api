@@ -11,6 +11,8 @@ import com.example.ordermanagement.inventory.StockMovement;
 import com.example.ordermanagement.inventory.StockMovementQuery;
 import com.example.ordermanagement.inventory.StockMovementRepository;
 import com.example.ordermanagement.inventory.StockMovementResponse;
+import com.example.ordermanagement.inventory.StockMovementType;
+import com.example.ordermanagement.observability.CommittedBusinessLog;
 import org.springframework.stereotype.Service;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +37,8 @@ public class ProductService {
         Product product = new Product(request.name(), request.description(), request.price(), request.stockQuantity());
         Product saved = productRepository.save(product);
         stockMovementRepository.save(StockMovement.initial(saved));
+        CommittedBusinessLog.stockChanged(saved.getId(), StockMovementType.INITIAL_STOCK,
+                saved.getStockQuantity(), 0, saved.getStockQuantity());
         return ProductResponse.from(saved);
     }
 
@@ -92,6 +96,8 @@ public class ProductService {
         int before = product.getStockQuantity();
         product.restoreStock(request.quantity());
         stockMovementRepository.save(StockMovement.restock(product, request.quantity(), before, request.reason()));
+        CommittedBusinessLog.stockChanged(id, StockMovementType.MANUAL_RESTOCK,
+                request.quantity(), before, product.getStockQuantity());
         return ProductResponse.from(product);
     }
 
@@ -106,6 +112,8 @@ public class ProductService {
         int before = product.getStockQuantity();
         product.adjustStock(request.delta());
         stockMovementRepository.save(StockMovement.adjustment(product, request.delta(), before, request.reason()));
+        CommittedBusinessLog.stockChanged(id, StockMovementType.MANUAL_ADJUSTMENT,
+                request.delta(), before, product.getStockQuantity());
         return ProductResponse.from(product);
     }
 

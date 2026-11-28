@@ -110,7 +110,7 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
         assertThat(listing.path("description").asText()).contains("CUSTOMER", "ADMIN", "createdAt DESC, id DESC");
         assertThat(listing.has("security")).isFalse(); // Global bearer requirement is inherited, never overridden with [].
         assertThat(spec.path("security").get(0).has("bearerAuth")).isTrue();
-        assertThat(listing.path("parameters").size()).isEqualTo(5);
+        assertThat(listing.path("parameters").size()).isEqualTo(6);
         for (String name : List.of("status", "from", "to", "page", "size")) {
             assertThat(parameter(listing, name).path("in").asText()).isEqualTo("query");
         }
@@ -218,18 +218,41 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
     }
 
     @Test
-    void healthExposesOnlyStatusAndApplicationDoesNotSeedDemoData() {
+    void healthExposesStatusAndPublicProbeNamesWithoutDetailsOrDemoData() {
         var health = http.getForEntity("/actuator/health", JsonNode.class);
         assertThat(health.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(health.getBody().size()).isEqualTo(1);
+        assertThat(health.getBody().size()).isEqualTo(2);
         assertThat(health.getBody().path("status").asText()).isEqualTo("UP");
+        assertThat(health.getBody().path("groups")).extracting(JsonNode::asText)
+                .containsExactlyInAnyOrder("liveness", "readiness");
+        assertThat(health.getBody().has("components")).isFalse();
+        assertThat(health.getBody().has("details")).isFalse();
         JsonNode products = http.getForObject("/api/products", JsonNode.class);
         assertThat(products.path("totalElements").asInt()).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM app_users", Long.class)).isZero();
     }
 
+    @Test
+    void everyBusinessOperationDocumentsSafeOptionalCorrelationHeaderAndResponseHeader() {
+        JsonNode spec = specification();
+        for (JsonNode path : spec.path("paths")) {
+            for (JsonNode operation : path) {
+                JsonNode correlation = parameter(operation, "X-Correlation-ID");
+                assertThat(correlation.path("in").asText()).isEqualTo("header");
+                assertThat(correlation.path("required").asBoolean()).isFalse();
+                assertThat(correlation.at("/schema/format").asText()).isEqualTo("uuid");
+                for (JsonNode response : operation.path("responses")) {
+                    if (response.has("$ref")) {
+                        response = spec.at(response.path("$ref").asText().substring(1));
+                    }
+                    assertThat(response.at("/headers/X-Correlation-ID/schema/format").asText()).isEqualTo("uuid");
+                }
+            }
+        }
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"env", "configprops", "beans", "metrics", "info", "heapdump", "loggers"})
+    @ValueSource(strings = {"env", "configprops", "beans", "info", "heapdump", "loggers"})
     void otherActuatorEndpointsAreNotExposed(String endpoint) {
         assertThat(http.getForEntity("/actuator/" + endpoint, String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }

@@ -39,7 +39,8 @@ public class OrderExpirationService {
                 } catch (RuntimeException exception) {
                     // Worker proxy has already rolled back. Retry next sweep, continue beyond this row now.
                     failed++;
-                    LOG.warn("Could not expire order {}; will retry on the next sweep", candidate.id(), exception);
+                    LOG.warn("event=order_expiration_failed orderId={} exceptionType={} retry=next_sweep",
+                            candidate.id(), exception.getClass().getSimpleName());
                 }
             }
             OrderExpirationCandidate last = batch.getLast();

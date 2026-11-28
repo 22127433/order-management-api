@@ -27,6 +27,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       SERVER_PORT: 8080
       API_DOCS_ENABLED: ${API_DOCS_ENABLED:-true}
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
       ORDER_EXPIRATION_ENABLED: ${ORDER_EXPIRATION_ENABLED:-true}
       ORDER_EXPIRATION_TTL: ${ORDER_EXPIRATION_TTL:-30m}
       ORDER_EXPIRATION_BATCH_SIZE: ${ORDER_EXPIRATION_BATCH_SIZE:-100}
@@ -43,7 +44,7 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:8080/actuator/health"]
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:8080/actuator/health/readiness"]
       interval: 10s
       timeout: 5s
       retries: 6

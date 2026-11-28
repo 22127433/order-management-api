@@ -2,6 +2,7 @@ package com.example.ordermanagement.order;
 
 import java.time.Clock;
 import java.time.Instant;
+import com.example.ordermanagement.observability.CommittedBusinessLog;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +32,8 @@ public class OrderExpirationWorker {
         }
         cancellation.restoreStockAndCancel(order);
         history.save(OrderStatusHistory.expired(order, clock.instant()));
+        CommittedBusinessLog.orderTransition(order.getId(), OrderStatus.CREATED, OrderStatus.CANCELLED,
+                OrderStatusActorType.SYSTEM);
         return true;
     }
 }

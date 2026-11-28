@@ -40,7 +40,7 @@ ADMIN reports aggregate delivered-order values and manual inventory changes dire
 | Password storage | Spring BCryptPasswordEncoder, cost 12 |
 | Validation | Jakarta Validation and service guards |
 | API documentation | OpenAPI 3.0, springdoc-openapi 2.10.0, Swagger UI |
-| Health | Actuator with status-only health |
+| Observability | SLF4J/Logback, request correlation, Actuator health/probes and ADMIN-only metrics |
 | Tests | JUnit 5, Mockito, MockMvc, Spring Security Test, PostgreSQL Testcontainers |
 | Local / CI | Docker Compose, GitHub Actions |
 
@@ -430,15 +430,52 @@ docker compose --profile app up -d --build --wait
 docker compose logs -f api
 ```
 
-Default Compose without the app profile starts only PostgreSQL. The app profile waits for database health, then checks API `/actuator/health`. Dockerfile uses Maven 3.9.11/Java 21, a BuildKit Maven cache, unit/MVC tests during packaging, and a non-root Java 21 runtime. PostgreSQL integration tests run separately. Host ports bind to 127.0.0.1.
+Default Compose without the app profile starts only PostgreSQL. The app profile waits for database health, then checks API `/actuator/health/readiness`. Dockerfile uses Maven 3.9.11/Java 21, a BuildKit Maven cache, unit/MVC tests during packaging, and a non-root Java 21 runtime. PostgreSQL integration tests run separately. Host ports bind to 127.0.0.1.
 
 After changing bootstrap flags/password in `.env`, recreate the API with `docker compose --profile app up -d --wait api`. Stop containers while retaining data with `docker compose --profile app down`. The postgres_data volume persists data; changing POSTGRES_PASSWORD in `.env` does not change an initialized database's password. If ports are busy, adjust POSTGRES_PORT/SERVER_PORT before startup. Stop host Java with Ctrl+C.
 
 ### Swagger UI and health
 
 - [Swagger UI](http://localhost:8080/swagger-ui/index.html): run register/login, then click **Authorize** and paste only the returned accessToken (Swagger adds Bearer). Use CUSTOMER or ADMIN credentials for the operation's permission.
-- [OpenAPI JSON](http://localhost:8080/v3/api-docs), [YAML](http://localhost:8080/v3/api-docs.yaml): 20 documented business operations on 16 paths, with DTOs, errors, and security requirements.
-- [Health](http://localhost:8080/actuator/health): status only, 200 UP / 503 DOWN. Other management endpoints are not exposed and security denies their requests (401 without authentication, 403 when authenticated). Environment/configprops/heapdump are not public. JMX endpoints and probes are disabled.
+- [OpenAPI JSON](http://localhost:8080/v3/api-docs), [YAML](http://localhost:8080/v3/api-docs.yaml): 25 documented business operations on 21 paths, with DTOs, errors, security requirements and correlation headers. Management endpoints are documented below rather than mixed into the business specification.
+- [Health](http://localhost:8080/actuator/health): aggregate health, including database connectivity. Public GET/HEAD returns status and public probe-group names, 200 UP / 503 DOWN; no components or connection details, even for ADMIN. Individual probe responses contain only status.
+- [Liveness](http://localhost:8080/actuator/health/liveness): application liveness state, deliberately independent of PostgreSQL. Restarting an application for a database outage can amplify an incident.
+- [Readiness](http://localhost:8080/actuator/health/readiness): readiness state **and** database health. Returns 503 when refusing traffic or the database is unhealthy. Compose checks this URL. These probes are signals for the operator/platform; readiness does not itself block business routes or configure an external load balancer. See [Spring Boot 3.5 probe guidance](https://docs.spring.io/spring-boot/3.5/reference/actuator/endpoints.html#actuator.endpoints.kubernetes-probes).
+- `/actuator/metrics` and `/actuator/metrics/{name}`: GET requires an ADMIN bearer JWT (401 anonymous, 403 CUSTOMER). JVM memory, process uptime/CPU, HTTP request counts/timings and Hikari pool metrics are available through Boot/Micrometer. Other management routes, including `env`, `configprops`, `heapdump`, `loggers` and component-specific `health/db`, remain denied; JMX endpoints are disabled. No Prometheus registry/server is installed.
+
+### Logs and basic monitoring
+
+The existing Boot SLF4J/Logback stack writes to stdout. `INFO` records committed order creation, lifecycle/cancellation (USER or SYSTEM), initial stock, manual restock and signed adjustment. Scalar order/product IDs, enum values and stock counts are sufficient to cross-reference database journals; logs omit actors' IDs/emails, reasons, monetary totals, idempotency keys, bodies, passwords and bearer tokens. Order creation/cancellation represent their associated inventory changes without emitting a second per-item success log. Idempotent replay produces no new creation event.
+
+Business success events register a transaction synchronization and run **after the outer transaction commits**, including keyed order creation. Rollbacks produce no success event. Diagnostic logs are not a durable audit outbox: a process crash or log sink failure after commit can lose an event. PostgreSQL stock movements/status history remain the source of audit data.
+
+Each request receives an `X-Correlation-ID` response header before authentication. One supplied canonical UUID is reused; absent, malformed or multiple values receive a new UUID. This diagnostic ID is independent of JWT identity and `Idempotency-Key`. It appears as `correlationId=...` throughout synchronous service/error logs via MDC and is removed in `finally`, including 401/403 and exceptions. It is not automatically propagated to new executor threads or background scheduling; scheduled events normally show `correlationId=none`.
+
+`DEBUG` adds a single request-completion line with the server route **template**, status and duration, never a raw URL/query/body/header. Expected business/locking/data conflicts produce one `WARN` category in the exception advice. Unexpected request/authentication backend failures produce `ERROR` with exception type and, for MVC failures, an application source location. Exception messages, cause messages and throwable dumps are intentionally omitted because they can contain SQL/user values. SQL/bind and Hibernate SQL-error message logging are disabled; enable detailed diagnostics only against sanitized test data. Do not turn on root/Security/SQL TRACE in a real-data environment. Validation errors and authentication denials do not produce a second error-level log.
+
+On Windows, after the environment/database setup above:
+
+```powershell
+# Optional: enable only this application's safe DEBUG messages for the current process.
+$env:APP_LOG_LEVEL = 'DEBUG'
+New-Item -ItemType Directory -Force .cache | Out-Null
+.\mvnw.cmd spring-boot:run 2>&1 | Tee-Object -FilePath .cache/local-api.log
+```
+
+In another terminal:
+
+```powershell
+$correlation = [guid]::NewGuid().ToString()
+$response = Invoke-WebRequest 'http://localhost:8080/api/products?page=0&size=5' -Headers @{'X-Correlation-ID'=$correlation}
+$response.Headers['X-Correlation-ID']
+Select-String -Path .cache/local-api.log -SimpleMatch $correlation
+Invoke-RestMethod 'http://localhost:8080/actuator/health/liveness'
+Invoke-RestMethod 'http://localhost:8080/actuator/health/readiness'
+# Use an ADMIN access token obtained by login in this terminal; never commit it.
+Invoke-RestMethod 'http://localhost:8080/actuator/metrics/http.server.requests' -Headers @{Authorization="Bearer $adminToken"}
+```
+
+For container stdout, use `docker compose --profile app logs -f api`. Set `APP_LOG_LEVEL=DEBUG` in your ignored `.env` and recreate the app container if needed; default is INFO. `/actuator/metrics/jvm.memory.used`, `/actuator/metrics/process.uptime` and `/actuator/metrics/hikaricp.connections.active` help distinguish memory, request and database-pool issues. HTTP metric URI tags are framework route templates; no custom tags contain order/product/user IDs, correlation IDs or client text. Metrics are in-process and reset on restart, with no persistent dashboard, alerting, distributed tracing, percentiles/SLA or direct lock-wait instrumentation configured. ADMIN metrics authentication rechecks the user in PostgreSQL, so those endpoints can become unavailable during a database outage. Probe checks should omit Authorization; invalid bearer tokens are rejected even on public routes. Restrict network access and retain logs under an operator policy; stdout collection/rotation is deployment responsibility.
 
 Set API_DOCS_ENABLED=false to disable both Swagger and the spec. Authorization is not persisted by Swagger across reloads. Public endpoints can still return 401 if an invalid bearer token is explicitly supplied. The root `/` is not an API endpoint.
 
@@ -475,6 +512,7 @@ For manual requests, use the presentation route at the top of [requests.http](re
 | BOOTSTRAP_ADMIN_ENABLED | false | Explicit one-time operator action |
 | BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD | Empty | Operator-supplied bootstrap credentials |
 | API_DOCS_ENABLED | true | Swagger/spec toggle |
+| APP_LOG_LEVEL | INFO | Application package logging; DEBUG adds safe request summaries |
 
 Compose sets internal database host=postgres, port=5432, and API port=8080. JWT issuer/audience are order-management-api; TTL is 15m in application.yml. Configuration validates TTL from 1 minute to 1 hour. Invalid/missing signing keys fail startup. .gitignore and .dockerignore exclude real env files, credentials, private keys, caches, and build output.
 
@@ -562,15 +600,15 @@ Linux/macOS:
 
 The first command runs unit/MVC tests without Docker, a database, .env or production secrets. The integration profile also runs real PostgreSQL Testcontainers; Docker must be available. Test credentials/signing keys are generated at runtime. Surefire discovers *Test, Failsafe discovers *IT. `verify` includes the unit/MVC suite again; those repeated executions are not added twice to the totals below.
 
-Local ADMIN-reporting verification on **28 November 2026**, Windows / Java 21 / Maven Wrapper 3.9.11: `test` and the final `clean verify -Pintegration` completed with **BUILD SUCCESS**. The standalone `test` ran **514** cases. The final verification passed **766** cases across **35** classes, with **zero failures, errors or skipped tests**:
+Local logging/observability verification on **28 November 2026**, Windows / Java 21 / Maven Wrapper 3.9.11: `test` and `clean verify -Pintegration` completed with **BUILD SUCCESS**. The standalone `test` ran **530** cases. Full verification passed **804** cases across **39** classes, with **zero failures, errors or skipped tests**:
 
 | Group | Passed | Evidence |
 | --- | ---: | --- |
-| Unit | 268 | Domain/Mockito service tests and real Nimbus JWT validator tests; no database |
-| MVC slice | 246 | HTTP binding, validation, error shape and security filters; business services/repositories mocked |
-| PostgreSQL integration | 252 | Real JPA/JDBC transactions, SQL constraints, ownership, HTTP authentication, migrations and controlled lock races |
+| Unit | 281 | Domain/Mockito service tests and real Nimbus JWT validator tests; no database |
+| MVC slice | 249 | HTTP binding, validation, error shape and security filters; business services/repositories mocked |
+| PostgreSQL integration | 274 | Real JPA/JDBC transactions, SQL constraints, ownership, HTTP authentication, migrations and controlled lock races |
 
-XML reports are generated in `target/surefire-reports` and `target/failsafe-reports` and excluded from Git. Local feature logs are `.cache/reporting-unit-final.log` and `.cache/reporting-full-verify.log`; focused verification additionally covered OpenAPI/migrations/reporting before the full run. The prior 706-case expiration and 668-case status-history verifications are historical. The earlier 593-case result remains historical in [FINAL_REVIEW.md](FINAL_REVIEW.md). Counts include parameterized cases; they are not coverage percentages or performance results.
+XML reports are generated in `target/surefire-reports` and `target/failsafe-reports` and excluded from Git. Local feature logs are `.cache/observability-unit-final.log` and `.cache/observability-full-verify.log`; focused verification also covered correlation, commit/rollback logs, OpenAPI and Actuator authorization. The prior 766-case reporting, 706-case expiration and 668-case status-history verifications are historical. The earlier 593-case result remains historical in [FINAL_REVIEW.md](FINAL_REVIEW.md). A final `verify -Pintegration -Dit.test=ObservabilityIT` also reran all 530 unit/MVC and 22 observability integration cases after making cross-thread log capture deterministic; `.cache/observability-final-focused.log` records that run. Counts include parameterized cases and count each case once; they are not coverage percentages or performance results.
 
 | Verification area | Main integration evidence |
 | --- | --- |
@@ -585,6 +623,7 @@ XML reports are generated in `target/surefire-reports` and `target/failsafe-repo
 | Empty database and each V1-V10 baseline upgraded to V11; preserved data and USER attribution, no invented history/accounts | [MigrationCompatibilityIT](src/test/java/com/example/ordermanagement/integration/MigrationCompatibilityIT.java) |
 | Fixed-clock deadlines, repeated execution, multi-batch failures/retry, SQL rollback, confirmation/cancel/scheduler races and expiration index plan | [OrderExpirationIT](src/test/java/com/example/ordermanagement/integration/OrderExpirationIT.java) |
 | ADMIN scalar aggregates, empty data, snapshots, UTC/calendar boundaries, role authorization and exact-SQL EXPLAIN plans | [AdminReportingIT](src/test/java/com/example/ordermanagement/integration/AdminReportingIT.java) |
+| Commit/rollback-safe business logs, replay/cancellation, real bearer metrics permissions, status-only probes and readiness state | [ObservabilityIT](src/test/java/com/example/ordermanagement/integration/ObservabilityIT.java) |
 | All 25 operations: DTOs, permissions in documentation, success/error statuses, Swagger HTTP assets | [ApiDocumentationIT](src/test/java/com/example/ordermanagement/integration/ApiDocumentationIT.java) |
 
 Rollback tests deliberately fail SQL writes and inspect persisted state after the transaction ends. Controlled concurrency tests observe PostgreSQL `pg_stat_activity.wait_event_type = 'Lock'` before releasing the first transaction. Mockito tests do not prove either behavior; these races do not exhaust all possible schedules.
@@ -613,3 +652,4 @@ Docker Compose smoke verification on **21 November 2026** also built the API wit
 - **Concurrency and scale:** Metadata edits use the product lock but have no @Version/ETag to detect stale edit intent. Page size/offset bounds do not make large offsets cheap. Name substring search has no trigram index; order filters may need composite indexes after representative EXPLAIN measurements. Controlled lock-race tests are not exhaustive stress tests or throughput benchmarks.
 - **Business scope:** No payment, currency conversion, tax/discount calculation, carrier integration, frontend, or distributed transaction. Monetary values use a single implicit currency; production currency rules are not modeled.
 - **Reporting scope:** Sales use UTC creation-date cohorts and current DELIVERED status, not payment or delivery dates and not historical as-of statuses. Past cohorts can change with fulfillment. Manual summaries cannot reconstruct pre-journal stock. Date/result bounds do not guarantee query latency for arbitrarily large datasets; reports execute on the primary PostgreSQL database with no warehouse or cache.
+- **Observability scope:** Logs are best-effort diagnostics after commit; database journals provide durable history. MDC covers the synchronous servlet request, with no automatic cross-thread propagation. Metrics reset on restart; no external log storage, retention, alerting or distributed traces are provided. Safe failure logs intentionally exclude exception messages/causes and may require sanitized reproduction for deeper diagnostics.

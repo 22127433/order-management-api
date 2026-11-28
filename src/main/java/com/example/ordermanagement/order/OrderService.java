@@ -8,6 +8,7 @@ import com.example.ordermanagement.product.Product;
 import com.example.ordermanagement.product.ProductRepository;
 import com.example.ordermanagement.auth.UserRepository;
 import com.example.ordermanagement.security.CurrentUser;
+import com.example.ordermanagement.observability.CommittedBusinessLog;
 import org.springframework.security.access.prepost.PreAuthorize;
 import java.util.Map;
 import java.util.TreeMap;
@@ -63,6 +64,7 @@ public class OrderService {
         statusHistoryRepository.save(OrderStatusHistory.created(saved, saved.getUser()));
         quantities.forEach((id, quantity) -> stockMovementRepository.save(
                 StockMovement.deduction(products.get(id), saved, quantity, stockBefore.get(id))));
+        CommittedBusinessLog.orderCreated(saved.getId());
         return OrderResponse.from(saved);
     }
 
@@ -159,6 +161,7 @@ public class OrderService {
     private void recordTransition(CustomerOrder order, OrderStatus previous, String reason) {
         statusHistoryRepository.save(OrderStatusHistory.transition(order, previous,
                 users.getReferenceById(currentUser.id()), reason));
+        CommittedBusinessLog.orderTransition(order.getId(), previous, order.getStatus(), OrderStatusActorType.USER);
     }
 
     private CustomerOrder findForUpdate(Long id) {

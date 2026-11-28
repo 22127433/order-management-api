@@ -776,3 +776,29 @@ Authorization: Bearer {{adminToken}}
 ### 131. ADMIN Low Stock Among Inactive Products -> 200; active=false means inactive only
 GET {{baseUrl}}/api/admin/reports/inventory/low-stock?threshold=5&active=false&limit=20
 Authorization: Bearer {{adminToken}}
+
+### 132. Correlate a catalog request -> 200; response repeats this UUID; find correlationId in logs
+# This public example UUID is a diagnostic identifier, not a secret or an idempotency key.
+GET {{baseUrl}}/api/products?page=0&size=5
+X-Correlation-ID: 76e8354c-8f92-4af3-a57a-bac3f9062781
+
+### 133. Public liveness -> 200 UP; independent of PostgreSQL
+GET {{baseUrl}}/actuator/health/liveness
+
+### 134. Public readiness -> 200 UP or 503 DOWN/OUT_OF_SERVICE; includes database health
+GET {{baseUrl}}/actuator/health/readiness
+
+### 135. ADMIN metric names -> 200; no environment/config/heapdump exposure
+GET {{baseUrl}}/actuator/metrics
+Authorization: Bearer {{adminToken}}
+
+### 136. ADMIN HTTP counts and timing measurements -> 200; in-process cumulative measurements
+GET {{baseUrl}}/actuator/metrics/http.server.requests
+Authorization: Bearer {{adminToken}}
+
+### 137. CUSTOMER cannot read metrics -> 403; correlation ID still returned
+GET {{baseUrl}}/actuator/metrics
+Authorization: Bearer {{customerToken}}
+
+### 138. Anonymous metrics access -> 401; correlation ID still returned
+GET {{baseUrl}}/actuator/metrics

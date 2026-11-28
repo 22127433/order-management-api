@@ -40,7 +40,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,metrics
     jmx:
       exposure:
         exclude: '*'
@@ -49,7 +49,20 @@ management:
       show-details: never
       show-components: never
       probes:
-        enabled: false
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
+logging:
+  pattern:
+    level: '%5p [correlationId=%X{correlationId:-none}]'
+  level:
+    com.example.ordermanagement: ${APP_LOG_LEVEL:INFO}
+    org.hibernate.SQL: 'OFF'
+    org.hibernate.orm.jdbc.bind: 'OFF'
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: 'OFF'
 server:
   port: ${SERVER_PORT:8080}
   error:

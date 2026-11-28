@@ -4,7 +4,7 @@ Tài liệu được cập nhật theo source ngày **17/11/2026**, bao gồm Pr
 
 Project có CRUD/tìm kiếm/lọc/phân trang Product và vòng đời Order: CREATED → CONFIRMED → SHIPPED → DELIVERED hoặc CREATED → CANCELLED. Stock trừ khi tạo, chỉ hoàn khi hủy từ CREATED. POST tạo Order hỗ trợ Idempotency-Key lưu PostgreSQL; restock chưa có cơ chế này. Đã có đăng ký/đăng nhập JWT, CUSTOMER/ADMIN và ownership của Order qua AppUser; chưa có thanh toán hoặc hồ sơ khách hàng riêng. Căn cứ bảo mật: [AuthService][authservice], [SecurityConfig][securityconfig], [V6][securityschema]. Căn cứ tính năng retry: [IdempotentOrderService][idemservice], [V5][idemschema]. CustomerOrder không phải entity Customer. Căn cứ: [ProductController][pc], [OrderController][oc], [OrderService][os], [OrderStatus][status], [pom.xml][pom].
 
-Kiểm chứng sau ADMIN Reporting ngày **28/11/2026** có **766 lượt pass**: 268 unit, 246 MVC slice, 252 PostgreSQL integration; không failure/error/skip, trên 35 class. Mốc 593 lượt ngày21/11 là lịch sử. Xem [README — Testing](README.md#testing) và XML Surefire/Failsafe local. Mốc 339 lượt ngày 17/11 và 67 lượt trong [REVIEW.md][review] là lịch sử, không dùng thay kết quả mới. Không suy diễn số test thành coverage hay hiệu năng.
+Kiểm chứng sau Logging/Observability ngày **28/11/2026** có **804 lượt pass**: 281 unit, 249 MVC slice, 274 PostgreSQL integration; không failure/error/skip, trên 39 class. Mốc 593 lượt ngày21/11 là lịch sử. Xem [README — Testing](README.md#testing) và XML Surefire/Failsafe local. Mốc 339 lượt ngày 17/11 và 67 lượt trong [REVIEW.md][review] là lịch sử, không dùng thay kết quả mới. Không suy diễn số test thành coverage hay hiệu năng.
 
 ## Mục lục
 
@@ -518,7 +518,7 @@ Các scenario lifecycle bổ sung trong cùng class:
 
 **Chờ khóa thật:** Hai test overlap cũ kiểm tra overselling và cancel trùng; ba test lifecycle concurrency mới kiểm tra duplicate action, hai chiều confirm–cancel và adjacent actions. Tất cả dùng pg_stat_activity để xác nhận wait trước commit. Reversed-items chỉ là regression scenario; unit inOrder chỉ kiểm tra mock. Căn cứ: [OrderManagementIT][it], [OrderServiceTest][ost].
 
-**Không suy diễn:** 766 lượt gồm 268 unit, 246 MVC slice và 252 PostgreSQL IT; không phải tất cả đều chứng minh database. Không có kết luận mọi interleaving đều không deadlock, 100% coverage hay throughput production. Căn cứ: [README Testing](README.md#testing), [OrderManagementIT][it], [AuthenticationAuthorizationIT][authit], [pom.xml][pom].
+**Không suy diễn:** 804 lượt gồm 281 unit, 249 MVC slice và 274 PostgreSQL IT; không phải tất cả đều chứng minh database. Không có kết luận mọi interleaving đều không deadlock, 100% coverage hay throughput production. Căn cứ: [README Testing](README.md#testing), [OrderManagementIT][it], [AuthenticationAuthorizationIT][authit], [pom.xml][pom].
 
 **Trả lời ngắn:** “Em có unit test cho quyết định nghiệp vụ, nhưng em không dùng mock để kết luận transaction đúng. Hai SQL-failure test kiểm tra rollback với PostgreSQL, và hai overlap test quan sát request thực sự chờ row lock. Đây là bằng chứng cho các kịch bản được test, không phải benchmark hay lời bảo đảm mọi tình huống.” [Integration test][it].
 
@@ -828,7 +828,7 @@ OrderResponse dùng unitPrice/subtotal đã lưu trong OrderItem và totalAmount
 
 #### D10. Vì sao số lượt test lớn hơn số method Java?
 
-Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest chỉ có một method nhưng kiểm tra 25 cặp trạng thái; OrderServiceTest có 20 method và 43 lượt do quantity/valid/invalid transition chạy nhiều dữ liệu. Báo cáo hiện có 766 lượt trên 35 class; đọc XML Surefire/Failsafe để biết kết quả chạy, không đếm method rồi suy ra tất cả pass. Căn cứ: [OrderStatusTest][statustest], [OrderServiceTest][ost], [README Testing](README.md#testing), [pom.xml][pom].
+Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest chỉ có một method nhưng kiểm tra 25 cặp trạng thái; OrderServiceTest có 20 method và 43 lượt do quantity/valid/invalid transition chạy nhiều dữ liệu. Báo cáo hiện có 804 lượt trên 39 class; đọc XML Surefire/Failsafe để biết kết quả chạy, không đếm method rồi suy ra tất cả pass. Căn cứ: [OrderStatusTest][statustest], [OrderServiceTest][ost], [README Testing](README.md#testing), [pom.xml][pom].
 
 ### 7.3. Năm điểm có thể cải thiện — chưa triển khai
 
@@ -838,7 +838,7 @@ Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest c
 2. **Chính sách lưu key.** V6 đã scope key theo user; receipt vẫn giữ vô hạn. Cần xác định retention contract trước cleanup vì xóa receipt có thể cho phép tạo lại đơn. Không nhận exactly-once trong mọi điều kiện. Căn cứ: [IdempotentOrderService][idemservice], [V6][securityschema].
 3. **Vòng đời credential và chống lạm dụng.** Authentication/ownership đã có; chưa có refresh/logout/revocation từng token, đổi mật khẩu, reset password, khóa tài khoản hoặc rate limiting. Nếu thêm, cần thiết kế riêng và test, không nhận là chức năng hiện tại. Căn cứ phạm vi: [AuthController][authcontroller], [SecurityConfig][securityconfig], [README](README.md#design-decisions).
 4. **Bổ sung scenario tích hợp ở các biên còn thiếu.** Cạnh tranh đặt hàng với update/delete, timeout riêng của product row lock và nhiều interleaving hơn. OrderIdempotencyIT đã kiểm tra unique-key lock timeout PostgreSQL thật; ApiControllerTest chỉ mock lock exception. Reversed-items là kịch bản có kiểm soát, không phải stress test. Căn cứ: [OrderIdempotencyIT.inProgressKeyTimesOutWith409ThenCanReplayAfterOwnerCommits][idemit], [ApiControllerTest.lockTimeoutReturns409][webtest], [OrderManagementIT][it], [config][config].
-5. **Quan sát vận hành và timeout.** Compose đã kiểm tra HTTP health của API qua Actuator; response chỉ có status, không công khai chi tiết môi trường/database. Vẫn có thể bổ sung correlation ID và đo latency/lock contention trước khi tối ưu; chưa có benchmark hoặc endpoint metrics được expose. Căn cứ health/config: [application.yml][config], [ApiDocumentationIT][apidocit]. Không được nhận đã có số liệu p95 hoặc SLA. Căn cứ hiện trạng: [compose.yaml][compose], [Dockerfile][docker], [pom.xml][pom].
+5. **Quan sát vận hành và timeout.** Compose đã kiểm tra HTTP health của API qua Actuator; response chỉ có status, không công khai chi tiết môi trường/database. Đã có correlation ID/MDC, log sau commit, liveness/readiness và metrics chỉ ADMIN; có thể bổ sung đo trực tiếp lock contention và alerting sau khi xác định nhu cầu. Chưa có benchmark hoặc số liệu SLA. Căn cứ health/config: [application.yml][config], [ApiDocumentationIT][apidocit]. Không được nhận đã có số liệu p95 hoặc SLA. Căn cứ hiện trạng: [compose.yaml][compose], [Dockerfile][docker], [pom.xml][pom].
 
 ### 7.4. Giới thiệu project trong khoảng 60 giây
 
@@ -846,7 +846,7 @@ Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest c
 
 Điểm em tập trung là tính nhất quán tồn kho. Khi tạo đơn, service lấy pessimistic write lock trên product theo ID tăng dần, kiểm tra toàn bộ stock rồi mới trừ kho và lưu đơn trong một transaction. Khi hủy, em khóa order để tránh hoàn kho hai lần. Tiền được tính bằng BigDecimal và giá lúc đặt hàng được giữ trong item.
 
-Về kiểm thử, em có unit test Mockito và integration test PostgreSQL/Testcontainers. Lần chạy local mới ghi nhận 766 lượt pass, gồm SQL rollback, chờ row lock và hai chiều confirm–cancel. Project có BCrypt, JWT và ownership theo CUSTOMER/ADMIN; chưa có thanh toán, refresh token hoặc số liệu hiệu năng production; em có thể trình bày rõ giới hạn đó.”
+Về kiểm thử, em có unit test Mockito và integration test PostgreSQL/Testcontainers. Lần chạy local mới ghi nhận 804 lượt pass, gồm SQL rollback, chờ row lock và hai chiều confirm–cancel. Project có BCrypt, JWT và ownership theo CUSTOMER/ADMIN; chưa có thanh toán, refresh token hoặc số liệu hiệu năng production; em có thể trình bày rõ giới hạn đó.”
 
 Căn cứ cho nội dung giới thiệu: [controllers][pc], [OrderController][oc], [OrderService][os], [OrderItem][item], [test PostgreSQL][it], [dependencies][pom], [review][review]. Thời gian cần luyện đọc thực tế, không coi số giây là kết quả đã đo.
 
@@ -864,7 +864,7 @@ Khi hủy đơn, em khóa order trước để hai request không cùng thấy C
 
 Lifecycle còn có CREATED → CONFIRMED → SHIPPED → DELIVERED. Mỗi action khóa order trước khi kiểm tra, không trừ stock thêm. Confirm và cancel cạnh tranh thì chỉ nhánh hợp lệ theo trạng thái đã commit được tiếp tục; hai action liền nhau có thể cùng thành công nếu đúng thứ tự. Căn cứ: [OrderStatus][status], [OrderService][os], [test lifecycle concurrency][it].
 
-Về test, Mockito giúp em kiểm tra rule nghiệp vụ nhanh nhưng không chứng minh transaction. Em dùng PostgreSQL Testcontainers để gây lỗi stock UPDATE sau khi đã INSERT đơn và kiểm tra DB rollback. Với concurrency, test giữ transaction đầu, nhìn pg_stat_activity để xác nhận request thứ hai thật sự chờ lock, rồi mới cho commit. Lần chạy local hiện có 766 lượt test pass; em không coi đó là coverage hay benchmark. Căn cứ: [unit tests][ost], [integration tests][it], [review][review].
+Về test, Mockito giúp em kiểm tra rule nghiệp vụ nhanh nhưng không chứng minh transaction. Em dùng PostgreSQL Testcontainers để gây lỗi stock UPDATE sau khi đã INSERT đơn và kiểm tra DB rollback. Với concurrency, test giữ transaction đầu, nhìn pg_stat_activity để xác nhận request thứ hai thật sự chờ lock, rồi mới cho commit. Lần chạy local hiện có 804 lượt test pass; em không coi đó là coverage hay benchmark. Căn cứ: [unit tests][ost], [integration tests][it], [review][review].
 
 Project có authentication JWT, authorization CUSTOMER/ADMIN và ownership tại DB; chưa có payment, refresh token, logout/revocation từng token hoặc rate limiting. Idempotency scope theo user và giữ receipt vô hạn; restock chưa nhận key. Em ưu tiên retention, vòng đời credential và chống lạm dụng khi mở rộng. Em có thể trace code và phân biệt unit mock với kiểm chứng HTTP/PostgreSQL thật. Căn cứ: [AuthService][authservice], [SecurityConfig][securityconfig], [OrderService][os], [V6][securityschema].
 
@@ -1101,7 +1101,7 @@ Swagger UI ở /swagger-ui/index.html dùng /v3/api-docs; có thể tắt cả h
 | creationDocumentsOptionalKeyReplayHeadersAndDistinctRequestResponseItems | Key tùy chọn/giới hạn 128 ký tự, 200/201/409 và headers; schema item request/response không trùng. |
 | documentationIncludesValidationPaginationLifecycleAndSharedErrorSchemas | Giá/name/item/reason/page size, query parameters, lifecycle conflict, ApiError và DELETE 204 không có body. |
 | swaggerUiHtmlAssetsAndConfigurationAreServedOverHttp | HTML, bundle JavaScript và swagger-config được serve qua HTTP; UI trỏ spec của project. |
-| healthExposesOnlyStatusAndApplicationDoesNotSeedDemoData | Health chỉ có status UP; DB mới không tự có demo Product. |
+| healthExposesStatusAndPublicProbeNamesWithoutDetailsOrDemoData | Health chỉ có status UP; DB mới không tự có demo Product. |
 | otherActuatorEndpointsAreNotExposed | env/configprops/beans/metrics/info/heapdump/loggers không expose; anonymous nhận 401 bởi security trước khi routing. |
 
 JUnit kiểm tra HTTP/spec/resource, không render browser. Smoke check ngày 18/11/2026 chạy Compose API/PostgreSQL, bootstrap ADMIN do operator cấp, demo CUSTOMER/ADMIN và Chrome headless render 15 operation cùng Authorize. Sau khi bỏ bootstrap password và recreate API, admin login và token trước restart vẫn hoạt động. Các smoke check không được cộng vào JUnit; không phải benchmark. Căn cứ quy trình: [demo script][demoscript], [Compose][compose], [README Testing](README.md#testing).
@@ -1527,6 +1527,55 @@ Căn cứ: [OrderExpirationTest][expirationtest], [OrderExpirationIT][expiration
 | `adminReportsDocumentCohortUtcLimitsAndNonPaymentValues` | OpenAPI HTTP thật mô tả basis/UTC/limits/DTO money và các giới hạn inventory. |
 
 Căn cứ: [ReportWindowTest][reportwindowtest], [AdminReportControllerTest][reportmvctest], [AdminReportingIT][reportit], [ApiDocumentationIT][apidocit]. Unit/MVC dùng mock không thay PostgreSQL aggregation test. Các báo cáo này không thay cho test transaction/concurrency của Order/Inventory đã có.
+
+### 8.19. Logging và observability cơ bản
+
+**Nền tảng:** log là từng sự kiện, metrics là số đo tổng hợp, health là tín hiệu trạng thái hiện tại. Ví dụ một request tạo đơn trả 409: dùng `X-Correlation-ID` để tìm log có cùng `correlationId`, xem nhóm lỗi và route template; đối chiếu HTTP timing và connection pool nếu lỗi lặp lại. Các số đo này giúp khoanh vùng, không tự chứng minh nguyên nhân deadlock hoặc hiệu năng production. Stack hiện có là SLF4J (API) → Logback (implementation mặc định của Boot); không thêm hệ thống tracing hay server metrics. Căn cứ: [pom.xml](pom.xml), [application.yml](src/main/resources/application.yml).
+
+**Trace request:** [RequestCorrelationFilter](src/main/java/com/example/ordermanagement/observability/RequestCorrelationFilter.java) chạy trước Security, nhận đúng một UUID hoặc tạo mới, đặt response header và MDC. Do đó lỗi 401/403 vẫn có ID. `finally` xóa key riêng ngay cả khi exception thoát filter; không khôi phục ID cũ trên thread được reuse, không xóa key MDC không liên quan. DEBUG chỉ ghi route template, status, duration. Không ghi query/raw URI, headers/body, password, bearer token hay idempotency key. Chức năng hiện tại là servlet đồng bộ; không tự truyền MDC vào executor hoặc scheduler. ID này không phải JWT, quyền truy cập hoặc cơ chế chống tạo trùng đơn.
+
+**Transaction:** [CommittedBusinessLog](src/main/java/com/example/ordermanagement/observability/CommittedBusinessLog.java) capture scalar IDs/enums/stock counts và correlation ID lúc đăng ký `TransactionSynchronization.afterCommit`. [OrderService](src/main/java/com/example/ordermanagement/order/OrderService.java) và [ProductService](src/main/java/com/example/ordermanagement/product/ProductService.java) chỉ đăng ký log sau các bước nghiệp vụ hợp lệ; không đổi transaction/lock ordering. Với [IdempotentOrderService](src/main/java/com/example/ordermanagement/order/IdempotentOrderService.java), callback chờ outer transaction commit; replay không gọi create lần nữa nên không có creation log mới. Cancel/expiration ghi transition CANCELLED một lần, không thêm log thành công per-item trùng với thao tác order. [OrderExpirationWorker](src/main/java/com/example/ordermanagement/order/OrderExpirationWorker.java) ghi actorType=SYSTEM; không giả lập user/request.
+
+**Mức log:** INFO cho nghiệp vụ đã commit; DEBUG cho completion chẩn đoán; WARN cho nhóm business/lock/data conflict hoặc expiration cần retry; ERROR cho lỗi bất ngờ/backend authentication. [GlobalExceptionHandler](src/main/java/com/example/ordermanagement/common/GlobalExceptionHandler.java), [SecurityErrorHandler](src/main/java/com/example/ordermanagement/security/SecurityErrorHandler.java) và [OrderExpirationService](src/main/java/com/example/ordermanagement/order/OrderExpirationService.java) không log message/cause/throwable đầy đủ. [SafeFailureLog](src/main/java/com/example/ordermanagement/observability/SafeFailureLog.java) chỉ lấy application stack location. Lý do: exception SQL có thể chứa giá trị cá nhân hoặc secret. Đổi lại cần tái hiện với dữ liệu đã làm sạch để chẩn đoán sâu hơn. Không ghi reason tự do, email/user ID, giá tiền hay request body vào business logs.
+
+**Health/metrics:** [application.yml](src/main/resources/application.yml) bật probes. Liveness chỉ chứa livenessState, không phụ thuộc DB; readiness chứa readinessState + db. Root health trả status và tên nhóm probes; từng probe trả status; cả ADMIN cũng không thấy details/components. [SecurityConfig](src/main/java/com/example/ordermanagement/security/SecurityConfig.java) chỉ mở GET/HEAD các health URLs cụ thể; GET metrics chỉ ADMIN, anonymous401/CUSTOMER403, các endpoint env/configprops/heapdump/loggers vẫn deny. JWT converter kiểm tra user trong DB nên khi DB lỗi, ADMIN metrics có thể không truy cập được; public liveness vẫn độc lập. [compose.yaml](compose.yaml) kiểm tra readiness. Đây là tín hiệu trạng thái, không tự chặn traffic hoặc cấu hình load balancer. Hướng dẫn nền tảng: [Spring Boot 3.5 Actuator](https://docs.spring.io/spring-boot/3.5/reference/actuator/endpoints.html).
+
+**Giới hạn:** log sau commit là best effort, không phải durable outbox/audit; crash giữa commit và emit có thể mất log. StockMovement và OrderStatusHistory trong PostgreSQL vẫn là dữ liệu lịch sử. Metrics JVM/process/http/Hikari ở RAM reset khi restart; không có external retention/alerting/tracing, SLA hoặc percentile được cấu hình. Không dùng correlation/user/product/order ID làm metric tags vì cardinality cao. Căn cứ: [CommittedBusinessLog](src/main/java/com/example/ordermanagement/observability/CommittedBusinessLog.java), [README logs](README.md#logs-and-basic-monitoring).
+
+**Câu trả lời phỏng vấn 30–60 giây:** “Em dùng SLF4J/Logback có sẵn, gắn UUID correlation vào MDC trước Security và dọn trong finally. Em không log body, token hoặc reason chứa dữ liệu tự do. Log nghiệp vụ chỉ chạy sau outer transaction commit, nên rollback không tạo thông báo thành công; retry idempotency cũng không tạo log order mới. Em dùng Actuator để xem JVM, HTTP và connection pool, chỉ ADMIN đọc metrics. Liveness không phụ thuộc DB còn readiness có kiểm tra DB. Đây là observability cơ bản của monolith, chưa có hệ thống tracing hay bảo đảm log bền vững.”
+
+#### Các test observability và điều chúng chứng minh
+
+| Source / test method | Ý nghĩa |
+| --- | --- |
+| [RequestCorrelationFilterTest](src/test/java/com/example/ordermanagement/observability/RequestCorrelationFilterTest.java) — generatesIdForEveryRequestAndDoesNotLeakIntoNextRequest | UUID được tạo, hiện diện trong chain, không rò sang request kế tiếp trên cùng thread. |
+| RequestCorrelationFilterTest — retainsValidUuidAndUnrelatedMdcButRemovesStaleRequestId | Giữ UUID hợp lệ, không phá context khác, xóa stale request ID. |
+| RequestCorrelationFilterTest — replacesInvalidOrUnsafeInputWithoutLoggingIt | Nhiều input trống/sai/CRLF/JWT-like/dài đều được thay, không echo/log giá trị thô. |
+| RequestCorrelationFilterTest — replacesAmbiguousMultipleHeaders | Hai header values không được chọn tùy tiện. |
+| RequestCorrelationFilterTest — cleansContextWhenDownstreamThrowsAndLogsOnlyRouteTemplate | Exception vẫn cleanup; completion chỉ có template/status/duration và MDC đã capture. |
+| [CommittedBusinessLogTest](src/test/java/com/example/ordermanagement/observability/CommittedBusinessLogTest.java) — waitsForCommitAndRestoresCapturedCorrelationContext | Callback chờ commit, dùng đúng ID lúc đăng ký, khôi phục context của callback. Đây là unit simulation, không chứng minh DB commit. |
+| CommittedBusinessLogTest — rollbackDoesNotEmitSuccess | afterCompletion rollback không emit success. |
+| CommittedBusinessLogTest — refusesToClaimSuccessOutsideRealTransaction | Không giả thành công khi gọi service/helper trực tiếp ngoài transaction. |
+| CommittedBusinessLogTest — recordsOnlyTechnicalTransitionAndStockFieldsWithoutRequestContext | Đúng scalar/enum fields, SYSTEM không giả request ID. |
+| [ObservabilityControllerTest](src/test/java/com/example/ordermanagement/web/ObservabilityControllerTest.java) — unexpectedFailureLogsSafeTypeAndLocationWithoutMessageCauseOrRawUrl | MVC 500 có một ERROR an toàn/correlation, không chứa sentinel message/cause/query. |
+| ObservabilityControllerTest — businessConflictProducesOneSafeWarningAndDebugCompletion | Conflict chỉ một WARN category và một DEBUG completion; không log message cá nhân. |
+| ObservabilityControllerTest — unauthenticatedRequestHasCorrelationIdEvenWhenControllerIsNeverReached | 401 có response ID và MDC được dọn dù không gọi controller. |
+| [ObservabilityIT](src/test/java/com/example/ordermanagement/integration/ObservabilityIT.java) — successfulCreationAndReplayEmitExactlyOneCommittedCreationEvent | PostgreSQL keyed create/replay: một order, một deduction, một creation log sau commit. |
+| ObservabilityIT — outerTransactionRollbackSuppressesOrderLogAndRollsBackStockHistoryAndReceipt | Outer rollback sau inner create trả về vẫn không log success; order/stock/history/key rollback, retry tạo mới được. |
+| ObservabilityIT — requestIdFlowsFromHttpFilterThroughCommittedOrderLogWithoutBearerOrPayload | HTTP thật qua Security/service/PostgreSQL/commit dùng cùng correlation ID; log không chứa JWT, key hoặc payload. |
+| ObservabilityIT — cancellationIsLoggedOnceAfterCommitWithoutReasonOrPersonalData | Cancel commit có một event, cancel lần hai bị chặn, không log reason. |
+| ObservabilityIT — lifecycleLogsEachCommittedTransitionWithoutAdditionalStockChanges | Confirm/ship/deliver có đúng ba events, stock giữ nguyên sau deduction. |
+| ObservabilityIT — cancellationRollbackDoesNotLogOrRestoreStockAndLaterRetryLogsOnce | Rollback cancel không hoàn kho/log success, retry commit hoàn kho một lần. |
+| ObservabilityIT — expirationLogsSystemCancellationOnceWithoutInventingRequestContext | SYSTEM expiration chỉ emit khi thực sự cancel thành công; chạy lại bỏ qua. |
+| ObservabilityIT — committedRestockAndAdjustmentLogTechnicalFieldsOnlyAndRollbackIsSilent | Restock/adjust commit có before/delta/after; outer rollback giữ stock/journal/log nhất quán. |
+| ObservabilityIT — publicHealthEndpointsHideDetailsAndReturnCorrelationHeader | HTTP thật: root/probes public, không details/components, response có UUID. |
+| ObservabilityIT — readinessReflectsTrafficStateAndIncludesDatabaseButLivenessIsIndependent | Readiness503 khi REFUSING_TRAFFIC, liveness200; xác minh DB nằm trong readiness, ngoài liveness. |
+| ObservabilityIT — simulatedDatabaseFailureMakesReadinessUnavailableWithoutLeakingDetailsOrFailingLiveness | Thay DB health contributor bằng trạng thái DOWN có detail sentinel: readiness503, liveness200, cả ADMIN không thấy details. Đây là mô phỏng health signal, không phải ngắt mạng PostgreSQL thật. |
+| ObservabilityIT — onlyAdminCanReadJvmAndHttpMetricsUsingRealBearerTokens | JWT thật kiểm tra401/403/200; JVM/HTTP/Hikari/process metrics hiện diện. |
+| ObservabilityIT — adminStillCannotAccessUnexposedOrNonAllowlistedManagementEndpoints | Nhiều endpoint nhạy cảm/component-specific bị deny kể cả ADMIN. |
+| [ApiDocumentationIT](src/test/java/com/example/ordermanagement/integration/ApiDocumentationIT.java) — everyBusinessOperationDocumentsSafeOptionalCorrelationHeaderAndResponseHeader | Mọi operation mô tả optional UUID request header và response header, kể cả shared error refs. |
+
+Unit callback simulation và MVC mock không chứng minh transaction PostgreSQL; các scenario trong ObservabilityIT mới chạy qua Spring proxy và DB thật. Không suy ra coverage phần trăm, throughput hoặc mọi tình huống production từ số test.
 
 ## Bản đồ source để mở nhanh khi luyện nói
 
