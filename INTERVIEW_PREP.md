@@ -4,7 +4,7 @@ Tài liệu được cập nhật theo source ngày **17/11/2026**, bao gồm Pr
 
 Project có CRUD/tìm kiếm/lọc/phân trang Product và vòng đời Order: CREATED → CONFIRMED → SHIPPED → DELIVERED hoặc CREATED → CANCELLED. Stock trừ khi tạo, chỉ hoàn khi hủy từ CREATED. POST tạo Order hỗ trợ Idempotency-Key lưu PostgreSQL; restock chưa có cơ chế này. Đã có đăng ký/đăng nhập JWT, CUSTOMER/ADMIN và ownership của Order qua AppUser; chưa có thanh toán hoặc hồ sơ khách hàng riêng. Căn cứ bảo mật: [AuthService][authservice], [SecurityConfig][securityconfig], [V6][securityschema]. Căn cứ tính năng retry: [IdempotentOrderService][idemservice], [V5][idemschema]. CustomerOrder không phải entity Customer. Căn cứ: [ProductController][pc], [OrderController][oc], [OrderService][os], [OrderStatus][status], [pom.xml][pom].
 
-Kiểm chứng sau Automatic Order Expiration ngày **28/11/2026** có **706 lượt pass**: 254 unit, 228 MVC slice, 224 PostgreSQL integration; không failure/error/skip, trên 32 class. Mốc 593 lượt ngày21/11 là lịch sử. Xem [README — Testing](README.md#testing) và XML Surefire/Failsafe local. Mốc 339 lượt ngày 17/11 và 67 lượt trong [REVIEW.md][review] là lịch sử, không dùng thay kết quả mới. Không suy diễn số test thành coverage hay hiệu năng.
+Kiểm chứng sau ADMIN Reporting ngày **28/11/2026** có **766 lượt pass**: 268 unit, 246 MVC slice, 252 PostgreSQL integration; không failure/error/skip, trên 35 class. Mốc 593 lượt ngày21/11 là lịch sử. Xem [README — Testing](README.md#testing) và XML Surefire/Failsafe local. Mốc 339 lượt ngày 17/11 và 67 lượt trong [REVIEW.md][review] là lịch sử, không dùng thay kết quả mới. Không suy diễn số test thành coverage hay hiệu năng.
 
 ## Mục lục
 
@@ -518,7 +518,7 @@ Các scenario lifecycle bổ sung trong cùng class:
 
 **Chờ khóa thật:** Hai test overlap cũ kiểm tra overselling và cancel trùng; ba test lifecycle concurrency mới kiểm tra duplicate action, hai chiều confirm–cancel và adjacent actions. Tất cả dùng pg_stat_activity để xác nhận wait trước commit. Reversed-items chỉ là regression scenario; unit inOrder chỉ kiểm tra mock. Căn cứ: [OrderManagementIT][it], [OrderServiceTest][ost].
 
-**Không suy diễn:** 706 lượt gồm 254 unit, 228 MVC slice và 224 PostgreSQL IT; không phải tất cả đều chứng minh database. Không có kết luận mọi interleaving đều không deadlock, 100% coverage hay throughput production. Căn cứ: [README Testing](README.md#testing), [OrderManagementIT][it], [AuthenticationAuthorizationIT][authit], [pom.xml][pom].
+**Không suy diễn:** 766 lượt gồm 268 unit, 246 MVC slice và 252 PostgreSQL IT; không phải tất cả đều chứng minh database. Không có kết luận mọi interleaving đều không deadlock, 100% coverage hay throughput production. Căn cứ: [README Testing](README.md#testing), [OrderManagementIT][it], [AuthenticationAuthorizationIT][authit], [pom.xml][pom].
 
 **Trả lời ngắn:** “Em có unit test cho quyết định nghiệp vụ, nhưng em không dùng mock để kết luận transaction đúng. Hai SQL-failure test kiểm tra rollback với PostgreSQL, và hai overlap test quan sát request thực sự chờ row lock. Đây là bằng chứng cho các kịch bản được test, không phải benchmark hay lời bảo đảm mọi tình huống.” [Integration test][it].
 
@@ -828,7 +828,7 @@ OrderResponse dùng unitPrice/subtotal đã lưu trong OrderItem và totalAmount
 
 #### D10. Vì sao số lượt test lớn hơn số method Java?
 
-Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest chỉ có một method nhưng kiểm tra 25 cặp trạng thái; OrderServiceTest có 20 method và 43 lượt do quantity/valid/invalid transition chạy nhiều dữ liệu. Báo cáo hiện có 706 lượt trên 32 class; đọc XML Surefire/Failsafe để biết kết quả chạy, không đếm method rồi suy ra tất cả pass. Căn cứ: [OrderStatusTest][statustest], [OrderServiceTest][ost], [README Testing](README.md#testing), [pom.xml][pom].
+Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest chỉ có một method nhưng kiểm tra 25 cặp trạng thái; OrderServiceTest có 20 method và 43 lượt do quantity/valid/invalid transition chạy nhiều dữ liệu. Báo cáo hiện có 766 lượt trên 35 class; đọc XML Surefire/Failsafe để biết kết quả chạy, không đếm method rồi suy ra tất cả pass. Căn cứ: [OrderStatusTest][statustest], [OrderServiceTest][ost], [README Testing](README.md#testing), [pom.xml][pom].
 
 ### 7.3. Năm điểm có thể cải thiện — chưa triển khai
 
@@ -846,7 +846,7 @@ Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest c
 
 Điểm em tập trung là tính nhất quán tồn kho. Khi tạo đơn, service lấy pessimistic write lock trên product theo ID tăng dần, kiểm tra toàn bộ stock rồi mới trừ kho và lưu đơn trong một transaction. Khi hủy, em khóa order để tránh hoàn kho hai lần. Tiền được tính bằng BigDecimal và giá lúc đặt hàng được giữ trong item.
 
-Về kiểm thử, em có unit test Mockito và integration test PostgreSQL/Testcontainers. Lần chạy local mới ghi nhận 706 lượt pass, gồm SQL rollback, chờ row lock và hai chiều confirm–cancel. Project có BCrypt, JWT và ownership theo CUSTOMER/ADMIN; chưa có thanh toán, refresh token hoặc số liệu hiệu năng production; em có thể trình bày rõ giới hạn đó.”
+Về kiểm thử, em có unit test Mockito và integration test PostgreSQL/Testcontainers. Lần chạy local mới ghi nhận 766 lượt pass, gồm SQL rollback, chờ row lock và hai chiều confirm–cancel. Project có BCrypt, JWT và ownership theo CUSTOMER/ADMIN; chưa có thanh toán, refresh token hoặc số liệu hiệu năng production; em có thể trình bày rõ giới hạn đó.”
 
 Căn cứ cho nội dung giới thiệu: [controllers][pc], [OrderController][oc], [OrderService][os], [OrderItem][item], [test PostgreSQL][it], [dependencies][pom], [review][review]. Thời gian cần luyện đọc thực tế, không coi số giây là kết quả đã đo.
 
@@ -864,7 +864,7 @@ Khi hủy đơn, em khóa order trước để hai request không cùng thấy C
 
 Lifecycle còn có CREATED → CONFIRMED → SHIPPED → DELIVERED. Mỗi action khóa order trước khi kiểm tra, không trừ stock thêm. Confirm và cancel cạnh tranh thì chỉ nhánh hợp lệ theo trạng thái đã commit được tiếp tục; hai action liền nhau có thể cùng thành công nếu đúng thứ tự. Căn cứ: [OrderStatus][status], [OrderService][os], [test lifecycle concurrency][it].
 
-Về test, Mockito giúp em kiểm tra rule nghiệp vụ nhanh nhưng không chứng minh transaction. Em dùng PostgreSQL Testcontainers để gây lỗi stock UPDATE sau khi đã INSERT đơn và kiểm tra DB rollback. Với concurrency, test giữ transaction đầu, nhìn pg_stat_activity để xác nhận request thứ hai thật sự chờ lock, rồi mới cho commit. Lần chạy local hiện có 706 lượt test pass; em không coi đó là coverage hay benchmark. Căn cứ: [unit tests][ost], [integration tests][it], [review][review].
+Về test, Mockito giúp em kiểm tra rule nghiệp vụ nhanh nhưng không chứng minh transaction. Em dùng PostgreSQL Testcontainers để gây lỗi stock UPDATE sau khi đã INSERT đơn và kiểm tra DB rollback. Với concurrency, test giữ transaction đầu, nhìn pg_stat_activity để xác nhận request thứ hai thật sự chờ lock, rồi mới cho commit. Lần chạy local hiện có 766 lượt test pass; em không coi đó là coverage hay benchmark. Căn cứ: [unit tests][ost], [integration tests][it], [review][review].
 
 Project có authentication JWT, authorization CUSTOMER/ADMIN và ownership tại DB; chưa có payment, refresh token, logout/revocation từng token hoặc rate limiting. Idempotency scope theo user và giữ receipt vô hạn; restock chưa nhận key. Em ưu tiên retention, vòng đời credential và chống lạm dụng khi mở rộng. Em có thể trace code và phân biệt unit mock với kiểm chứng HTTP/PostgreSQL thật. Căn cứ: [AuthService][authservice], [SecurityConfig][securityconfig], [OrderService][os], [V6][securityschema].
 
@@ -1253,7 +1253,7 @@ Unit test không mở transaction PostgreSQL. JwtConfigTest dùng Nimbus thật 
 | listingDoesNotChangeDetailResponseOrAnyBusinessData | Detail vẫn có items/userId; stock, movements, receipt và số đơn không đổi. |
 | unauthenticatedRequestIs401AndInvalidFiltersAre400WithRealBackend | Kiểm tra status HTTP bằng filter và backend thật. |
 
-**OpenAPI:** `orderListingDocumentsFiltersSummaryPaginationAndInheritedBearerSecurity` trong [ApiDocumentationIT][apidocit] kiểm tra5 query params, schema summary4 field, pagination/status/error và bearer requirement kế thừa. Sau V9, spec có20 operations/16paths; các mốc smoke cũ là lịch sử. Các test listing không thay cho bằng chứng rollback/concurrency của OrderManagementIT/OrderIdempotencyIT; toàn bộ regression vẫn được giữ. [OrderManagementIT][it], [OrderIdempotencyIT][idemit].
+**OpenAPI:** `orderListingDocumentsFiltersSummaryPaginationAndInheritedBearerSecurity` trong [ApiDocumentationIT][apidocit] kiểm tra5 query params, schema summary4 field, pagination/status/error và bearer requirement kế thừa. Sau reporting, spec có25 operations/21paths; các mốc smoke cũ là lịch sử. Các test listing không thay cho bằng chứng rollback/concurrency của OrderManagementIT/OrderIdempotencyIT; toàn bộ regression vẫn được giữ. [OrderManagementIT][it], [OrderIdempotencyIT][idemit].
 
 ### 8.12. Product active/inactive: ngừng bán nhưng giữ lịch sử
 
@@ -1378,13 +1378,13 @@ Hai test rollback parameterized hiện có cũng chạy MANUAL_ADJUSTMENT: movem
 
 ### 8.15. Final review: hợp đồng API, nâng cấp schema và demo
 
-**Đối chiếu hợp đồng:** [ApiDocumentationIT][apidocit].everyEndpointDocumentsItsPermissionSuccessStatusAndActualRequestResponseDtos đọc spec thật qua HTTP, sau V9 kiểm tra20 operations: public có security=[]; endpoint bảo vệ kế thừa bearerAuth, mô tả đúng role và401/403; DTO request/response/page đúng class; DELETE204 không body. Test không thay thế authorization runtime: phần đó nằm ở security MVC, AuthenticationAuthorizationIT, OrderListingIT và InventoryManagementIT. Description reason gồm restock/adjustment, shared409 không gợi ý rằng mọi endpoint đều deduplicate retry; status-history và reason tùy chọn có kiểm tra riêng. Căn cứ: [StockMovementResponse][movementresponse], [OpenAPI config][openapiconfig], [ApiDocumentationIT][apidocit].
+**Đối chiếu hợp đồng:** [ApiDocumentationIT][apidocit].everyEndpointDocumentsItsPermissionSuccessStatusAndActualRequestResponseDtos đọc spec thật qua HTTP, sau reporting kiểm tra25 operations: public có security=[]; endpoint bảo vệ kế thừa bearerAuth, mô tả đúng role và401/403; DTO request/response/page đúng class; DELETE204 không body. Test không thay thế authorization runtime: phần đó nằm ở security MVC, AuthenticationAuthorizationIT, OrderListingIT và InventoryManagementIT. Description reason gồm restock/adjustment, shared409 không gợi ý rằng mọi endpoint đều deduplicate retry; status-history và reason tùy chọn có kiểm tra riêng. Căn cứ: [StockMovementResponse][movementresponse], [OpenAPI config][openapiconfig], [ApiDocumentationIT][apidocit].
 
-**Migration sạch:** [MigrationCompatibilityIT][compatit].cleanDatabaseAppliesAllMigrationsWithoutCreatingDemoAccountsOrBusinessData khởi tạo schema PostgreSQL riêng, áp dụng10 migration, validate Flyway, xác nhận bảy bảng nghiệp vụ không có seed, SQL active mặc định true và migrate lần nữa không có thay đổi. Đây là kiểm tra DDL thật, không dùng H2 hoặc repository mock. Căn cứ: [migrations V1][schema], [V9][statushistoryschema], [MigrationCompatibilityIT][compatit].
+**Migration sạch:** [MigrationCompatibilityIT][compatit].cleanDatabaseAppliesAllMigrationsWithoutCreatingDemoAccountsOrBusinessData khởi tạo schema PostgreSQL riêng, áp dụng11 migration, validate Flyway, xác nhận bảy bảng nghiệp vụ không có seed, SQL active mặc định true và migrate lần nữa không có thay đổi. Đây là kiểm tra DDL thật, không dùng H2 hoặc repository mock. Căn cứ: [migrations V1][schema], [V9][statushistoryschema], [MigrationCompatibilityIT][compatit].
 
-**Migration dữ liệu cũ:** [MigrationCompatibilityIT][compatit].upgradesEveryV1ThroughV9BaselineWithoutRewritingExistingBusinessData chạy9 case. Mỗi case migrate tới đúng V1/V2/.../V9, thêm Product/Order/Item hợp lệ; thêm journal nếu đã có V4, receipt nếu đã có V5, user/ownership từ V6; chụp các field rồi migrate V10 và so sánh lại; baseline V9 còn giữ nguyên status event USER đã có. Không bịa lịch sử hoặc owner cho baseline cũ; receipt/owner đã có giữ nguyên, product cũ active; baseline trước V9 có order_status_history rỗng vì không backfill, baseline V9 giữ event cũ và thêm actor_type USER. Migrate/validate lại không thay đổi. Đây là fixture đại diện, không phải cam kết mọi schema đã bị chỉnh tay đều nâng cấp được; Flyway checksum/schema drift vẫn có thể chặn startup. Căn cứ: [MigrationCompatibilityIT][compatit], [V6][securityschema], [V7][availabilityschema], [V9][statushistoryschema].
+**Migration dữ liệu cũ:** [MigrationCompatibilityIT][compatit].upgradesEveryV1ThroughV10BaselineWithoutRewritingExistingBusinessData chạy10 case. Mỗi case migrate tới đúng V1/V2/.../V10, thêm Product/Order/Item hợp lệ; thêm journal nếu đã có V4, receipt nếu đã có V5, user/ownership từ V6; chụp các field rồi migrate V11 và so sánh lại; baseline V9 còn giữ nguyên status event USER đã có. Không bịa lịch sử hoặc owner cho baseline cũ; receipt/owner đã có giữ nguyên, product cũ active; baseline trước V9 có order_status_history rỗng vì không backfill, baseline V9 giữ event cũ và thêm actor_type USER. Migrate/validate lại không thay đổi. Đây là fixture đại diện, không phải cam kết mọi schema đã bị chỉnh tay đều nâng cấp được; Flyway checksum/schema drift vẫn có thể chặn startup. Căn cứ: [MigrationCompatibilityIT][compatit], [V6][securityschema], [V7][availabilityschema], [V9][statushistoryschema].
 
-**Câu trả lời phỏng vấn:** “Em review theo hợp đồng, quyền và transaction thay vì chỉ chạy unit mock. OpenAPI hiện có20 operations và được kiểm tra DTO, role description, status qua HTTP. Migration test dùng PostgreSQL thật, kiểm tra cài mới và từng mốc V1–V9 lên V10 với dữ liệu đã tồn tại. Demo PowerShell chạy chính đơn có key qua retry rồi đến DELIVERED, sau đó kiểm tra listing, inactive và adjustment; không có password/token hardcode. Em vẫn phân biệt test local với GitHub Actions và không nhận mọi race đã được kiểm thử.” Căn cứ: [ApiDocumentationIT][apidocit], [MigrationCompatibilityIT][compatit], [demo][demoscript], [workflow][ci].
+**Câu trả lời phỏng vấn:** “Em review theo hợp đồng, quyền và transaction thay vì chỉ chạy unit mock. OpenAPI hiện có25 operations và được kiểm tra DTO, role description, status qua HTTP. Migration test dùng PostgreSQL thật, kiểm tra cài mới và từng mốc V1–V10 lên V11 với dữ liệu đã tồn tại. Demo PowerShell chạy chính đơn có key qua retry rồi đến DELIVERED, sau đó kiểm tra listing, inactive và adjustment; không có password/token hardcode. Em vẫn phân biệt test local với GitHub Actions và không nhận mọi race đã được kiểm thử.” Căn cứ: [ApiDocumentationIT][apidocit], [MigrationCompatibilityIT][compatit], [demo][demoscript], [workflow][ci].
 
 ### 8.16. Order Status History: actor, transaction và ownership
 
@@ -1476,7 +1476,57 @@ Các assertions trong OrderIdempotencyIT.assertCommitted/assertRolledBack cũng 
 | `candidateQueryUsesScalarProjectionAndPartialIndexOnRepresentativeData` | PostgreSQL/JPA: hai SELECT batch, zero entity/collection loads, EXPLAIN index trên dữ liệu mẫu20.000 rows; lưu plan local trong target. |
 | `databaseRestrictsSystemAttributionToCancellationWithoutAUser` | PostgreSQL CHECK: chặn SYSTEM có user, USER thiếu user, SYSTEM confirm/creation/thiếu reason và actor_type lạ. |
 
-Căn cứ: [OrderExpirationTest][expirationtest], [OrderExpirationIT][expirationit]. Test unit mock không chứng minh rollback/concurrency; test cạnh tranh dùng latch chỉ để giữ/mở transaction, Clock quyết định thời gian nghiệp vụ. MigrationCompatibilityIT nay có thêm baseline V9, kiểm tra V10 giữ nguyên event USER đã có và không seed account. [MigrationCompatibilityIT][compatit].
+Căn cứ: [OrderExpirationTest][expirationtest], [OrderExpirationIT][expirationit]. Test unit mock không chứng minh rollback/concurrency; test cạnh tranh dùng latch chỉ để giữ/mở transaction, Clock quyết định thời gian nghiệp vụ. MigrationCompatibilityIT kiểm tra baseline V1–V10 lên V11, giữ nguyên event USER đã có và không seed account. [MigrationCompatibilityIT][compatit].
+
+### 8.18. ADMIN reporting: SQL aggregation, DTO và ý nghĩa số liệu
+
+**Nền tảng:** báo cáo đọc nhiều dòng để tạo số liệu tổng hợp, nhưng không nên tải mọi Entity rồi Stream/sum trong Java. Project dùng native PostgreSQL qua Spring JDBC đã có sẵn: mỗi service report thực hiện một aggregate SELECT rồi RowMapper tạo record DTO. HTTP JWT vẫn có lần đọc user/role cố định như trước; không query thêm theo từng dòng kết quả. SUM/AVG/COUNT/FILTER/GROUP BY/LIMIT chạy trong DB, không mở collection OrderItem ở từng Entity. Đây là scalar DTO projection, không phải Spring Data interface projection; không thêm framework hoặc subsystem ghi dữ liệu mới. [repository][reportrepo], [service][reportservice], [controller][reportcontroller].
+
+**Định nghĩa nghiệp vụ:** chưa có thanh toán nên không gọi số tiền là payment revenue. Chỉ current status DELIVERED đóng góp giá trị và số lượng; CREATED/CONFIRMED/SHIPPED/CANCELLED chỉ được tính trong summary status counts. Sales lọc ngày tạo đơn theo UTC, không đo ngày giao/thu tiền. Đơn tạo1/11 nhưng giao tháng12 sẽ đóng góp vào cohort1/11 khi đã DELIVERED; số quá khứ có thể thay đổi theo fulfillment. Cách này giữ được legacy delivered orders thiếu history, không bịa delivery timestamp. Response ghi rõ ORDER_CREATED_AT/UTC. Không có as-of status, refund hay multi-currency accounting. [SalesSummaryResponse][reportsummary], [ReportPeriod][reportperiod], [OrderStatus][status], [AdminReportingIT][reportit].
+
+**Ngày và validation:** từ ngày from lúc00:00UTC tới trước00:00UTC của ngày sau to. Dùng khoảng nửa mở tránh mất dữ liệu ở23:59:59.999999 và giữ WHERE trên cột timestamp gốc để dùng date index. Chỉ GROUP BY đổi `(created_at AT TIME ZONE 'UTC')::date`. Các param ISO date có năm1..9999, from<=to và tối đa366 ngày inclusive; default là30 ngày UTC với shared Clock. Daily limit1..366; top/low-stock limit1..100. Query thấp kho không phải historical snapshot: threshold không âm, chọn active true/false và stock hiện tại. [ReportWindow][reportwindow], [repository][reportrepo], [controller][reportcontroller].
+
+**Năm truy vấn:** summary COUNT toàn bộ và COUNT FILTER từng status; SUM/AVG FILTER DELIVERED, COALESCE0 và ROUND AVG2 chữ số. Daily chỉ đọc customer_orders, GROUP BY UTC creation date và SUM total_amount. Hai query này không join item để tránh nhân đôi order total khi một đơn có nhiều item. Top products mới join OrderItem/Product, SUM quantity và subtotal snapshot, sort quantity DESC/id ASC; current Product.name/active là metadata, không dùng giá hiện tại. Low-stock SELECT scalar WHERE stock<=threshold/active rồi sort/limit ở DB. Manual summary aggregate riêng MANUAL_RESTOCK/MANUAL_ADJUSTMENT, sau đó LEFT JOIN hai type cố định để trả cả zero rows khi rỗng; filter thời gian nằm trong CTE totals. [SQL và RowMapper][reportrepo], [DTO top][reporttop], [DTO stock][reportlow], [DTO manual][reportmanual].
+
+**Tiền, số lượng và transaction:** tiền là PostgreSQL NUMERIC -> JDBC getBigDecimal -> Java BigDecimal; không qua double. AVG tính trên tổng của từng order, không phải average-of-daily-averages; ROUND numeric cho giá trị không âm tương ứng half up. Quantity totals dùng long; SQL cast trước khi lấy độ lớn delta âm và cộng được vượt Integer.MAX_VALUE. Service readOnly và ADMIN method guard, HTTP đã có `/api/admin/**` ADMIN-only. Mỗi SELECT có snapshot statement riêng, nhưng nhiều HTTP call không phải một dashboard snapshot chung. Báo cáo không lấy write lock hoặc cập nhật tồn kho/lifecycle. [service][reportservice], [repository][reportrepo], [SecurityConfig][securityconfig], [AdminReportingIT][reportit].
+
+**Index có căn cứ:** integration test EXPLAIN ANALYZE/BUFFERS chính SQL repository trên50.000 orders/items/movements và10.004 products. Các sales query dùng date index cũ và item join index. Trước V11, manual query phải scan50.000 rows để lấy28 dòng trong kỳ; product-first history index không seek tốt global time range. V11 thêm partial index created_at chỉ cho hai loại manual. Index thêm storage/write maintenance ở manual movements; order deduction/cancellation không thêm index tuple. Không thêm stock index vì nó phải được cập nhật ở mọi lần order/restock/adjustment; scan/sort catalog mẫu còn nhỏ. Kết quả là bằng chứng query-plan theo fixture, không phải benchmark production. Test tạm DROP INDEX trong transaction rồi rollback để so sánh before/after, không sửa migration cũ. [V11][reportschema], [plan test][reportit], [README](README.md#admin-sales-and-inventory-reporting).
+
+**Câu trả lời 30–60 giây:** “Em làm báo cáo đọc bằng SQL aggregate ở PostgreSQL và map trực tiếp sang DTO. Em định nghĩa rõ sales là giá trị đơn DELIVERED thuộc cohort ngày tạo UTC, không phải doanh thu thanh toán. Summary/daily đọc đơn trực tiếp để không nhân đôi tổng tiền; top products cộng quantity/subtotal snapshot từ item. Quyền ADMIN được kiểm tra cả HTTP và service. Em test PostgreSQL cho empty/date boundaries/legacy/authorization và EXPLAIN query thật; chỉ thêm partial index cho manual movements sau khi thấy global date scan, tránh thêm stock index gây write cost không cần thiết.” [repository][reportrepo], [AdminReportingIT][reportit], [V11][reportschema].
+
+#### Các test reporting và điều chúng chứng minh
+
+| Method | Bằng chứng |
+| --- | --- |
+| `defaultsAreThirtyUtcDatesAndSqlUsesExclusiveNextMidnight` | Unit Clock cố định ở timezone khác UTC, vẫn ra đúng30 ngày và exclusive upper bound. |
+| `leapYearAndLastSupportedDateRemainRepresentableInPostgres` | Unit giới hạn366 ngày leap year và phép tính ngày sau31/12/9999. |
+| `invalidRangesFailBeforeSql` | Unit reversed/year/range quá rộng bị chặn. |
+| `extremeDefaultEndCannotOverflowWhileComputingDefaultStart` | Unit LocalDate cực trị và null không thành lỗi arithmetic500. |
+| `directServiceCallStillRejectsInvalidLimitWithoutQuerying` | Unit bảo vệ limit kể cả khi không qua MVC, repository không được gọi. |
+| `negativeThresholdDoesNotReachDatabase` | Unit threshold âm không query. |
+| `everyReportRequiresAdmin` | MVC cả5 route từ chối anonymous401/CUSTOMER403. |
+| `adminRequestsBindDefaultsWithoutAClientOwner` | MVC bind defaults của5 endpoint, không nhận owner để phân quyền. |
+| `bindsInclusiveCalendarDatesAndExplicitLimitsAndAvailability` | MVC date-only/limit/threshold/active đúng type. |
+| `rejectsMalformedBindingAndNumericLimits` | MVC ngày sai/Instant thay date/limit/stock overflow/boolean sai trả400. |
+| `summaryCountsAllStatusesButMoneyUsesDeliveredSnapshotsIncludingLegacyWithoutDeliveryHistory` | PostgreSQL status counts, sum/avg, multi-item tránh overcount, legacy không history vẫn được tính. |
+| `averageUsesDatabaseDecimalRoundingWithoutDoubleOrIntegerDivision` | PostgreSQL0.10+0.11 và average0.105 ->0.11. |
+| `pendingAndCancelledOrdersNeverContributeSalesValueOrProductQuantity` | PostgreSQL từng status không DELIVERED không đóng góp tiền/quantity. |
+| `singleDayIncludesFinalMicrosecondButExcludesNextMidnightAndPreviousDay` | PostgreSQL ngày đầu/cuối/microsecond/exclusive upper bound đúng. |
+| `supportedCalendarExtremesBindToPostgresWithoutTimestampOverflow` | PostgreSQL thật với năm1 và9999, không chỉ unit kiểm tra Instant. |
+| `deliveredProductQuantitiesCanExceedIntegerStorageWhileMoneyRemainsDecimal` | PostgreSQL tổng quantity3 tỷ và tiền BigDecimal. |
+| `dailyUsesUtcCreationDatesEvenWhenSessionTimezoneAndDeliveryHistoryDiffer` | PostgreSQL session Los Angeles và delivery event tháng12 không đổi cohort UTC tháng11. |
+| `topProductsRankDeliveredQuantitiesWithStableTiesAndOriginalPricesAndInactiveProducts` | PostgreSQL qty/tie/limit đúng, current price không thay item value, inactive được tính. |
+| `lowStockIncludesZeroUsesInclusiveThresholdAndExplicitAvailabilityWithoutTouchingState` | PostgreSQL current stock/availability/limit và không thay dữ liệu. |
+| `manualSummaryCountsOnlyManualTypesAndRespectsExactDateBoundariesAcrossAllProducts` | PostgreSQL hai loại manual/delta +/-/date boundaries, không cộng initial/order movements. |
+| `largeManualQuantitiesUseLongArithmeticIncludingNegativeDeltaMagnitudes` | PostgreSQL tổng cộng/trừ vượt int, net signed đúng. |
+| `emptyReportsReturnZeroMoneyAllStatusKeysTwoManualTypesAndEmptyLists` | PostgreSQL empty contract rõ ràng cho cả tiền/count/list/type rows. |
+| `actualJwtAuthorizationAllowsOnlyAdminAndServiceGuardAlsoRejectsCustomers` | PostgreSQL JWT thật cho5 route, service proxy vẫn chặn CUSTOMER khi gọi trực tiếp. |
+| `semanticRangeValidationReturns400BeforeReachingPostgres` | PostgreSQL application context trả ApiError400 cho semantic range errors. |
+| `eachReportUsesOneScalarSqlStatementAndNeverLoadsJpaEntitiesOrCollections` | JDBC spy xác nhận đúng một SQL/report và Hibernate statistics zero entity/collection loads. |
+| `explainActualReportQueriesOnRepresentativeDataWithoutMakingThroughputClaims` | PostgreSQL query plans actual SQL, before/after partial index và aggregation trên dữ liệu mẫu lớn. |
+| `adminReportsDocumentCohortUtcLimitsAndNonPaymentValues` | OpenAPI HTTP thật mô tả basis/UTC/limits/DTO money và các giới hạn inventory. |
+
+Căn cứ: [ReportWindowTest][reportwindowtest], [AdminReportControllerTest][reportmvctest], [AdminReportingIT][reportit], [ApiDocumentationIT][apidocit]. Unit/MVC dùng mock không thay PostgreSQL aggregation test. Các báo cáo này không thay cho test transaction/concurrency của Order/Inventory đã có.
 
 ## Bản đồ source để mở nhanh khi luyện nói
 
@@ -1612,6 +1662,19 @@ Căn cứ: [OrderExpirationTest][expirationtest], [OrderExpirationIT][expiration
 [expirationschema]: src/main/resources/db/migration/V10__automatic_order_expiration.sql
 [expirationtest]: src/test/java/com/example/ordermanagement/order/OrderExpirationTest.java
 [expirationit]: src/test/java/com/example/ordermanagement/integration/OrderExpirationIT.java
+[reportrepo]: src/main/java/com/example/ordermanagement/report/AdminReportRepository.java
+[reportservice]: src/main/java/com/example/ordermanagement/report/AdminReportService.java
+[reportcontroller]: src/main/java/com/example/ordermanagement/report/AdminReportController.java
+[reportwindow]: src/main/java/com/example/ordermanagement/report/ReportWindow.java
+[reportperiod]: src/main/java/com/example/ordermanagement/report/ReportPeriod.java
+[reportsummary]: src/main/java/com/example/ordermanagement/report/SalesSummaryResponse.java
+[reporttop]: src/main/java/com/example/ordermanagement/report/TopProductsResponse.java
+[reportlow]: src/main/java/com/example/ordermanagement/report/LowStockResponse.java
+[reportmanual]: src/main/java/com/example/ordermanagement/report/StockAdjustmentSummaryResponse.java
+[reportschema]: src/main/resources/db/migration/V11__index_manual_movement_reporting.sql
+[reportwindowtest]: src/test/java/com/example/ordermanagement/report/ReportWindowTest.java
+[reportmvctest]: src/test/java/com/example/ordermanagement/web/AdminReportControllerTest.java
+[reportit]: src/test/java/com/example/ordermanagement/integration/AdminReportingIT.java
 [statushistoryunit]: src/test/java/com/example/ordermanagement/order/OrderStatusHistoryTest.java
 [statushistoryweb]: src/test/java/com/example/ordermanagement/web/OrderStatusHistoryControllerTest.java
 [statushistoryit]: src/test/java/com/example/ordermanagement/integration/OrderStatusHistoryIT.java

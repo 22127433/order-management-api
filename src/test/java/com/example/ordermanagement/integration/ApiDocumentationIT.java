@@ -59,10 +59,11 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
         for (String path : List.of("/api/auth/register", "/api/auth/login", "/api/products", "/api/products/{id}", "/api/products/{id}/restock",
                 "/api/products/{id}/stock-movements", "/api/products/{id}/adjust-stock", "/api/products/{id}/availability", "/api/admin/products", "/api/orders", "/api/orders/{id}",
                 "/api/orders/{id}/confirm", "/api/orders/{id}/ship", "/api/orders/{id}/deliver", "/api/orders/{id}/cancel",
-                "/api/orders/{id}/status-history")) {
+                "/api/orders/{id}/status-history", "/api/admin/reports/sales/summary", "/api/admin/reports/sales/daily",
+                "/api/admin/reports/sales/top-products", "/api/admin/reports/inventory/low-stock", "/api/admin/reports/inventory/adjustments")) {
             assertThat(spec.path("paths").has(path)).as(path).isTrue();
         }
-        assertThat(spec.path("paths").size()).isEqualTo(16);
+        assertThat(spec.path("paths").size()).isEqualTo(21);
         int operations = 0;
         for (JsonNode path : spec.path("paths")) {
             for (JsonNode operation : path) {
@@ -74,7 +75,7 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
                 }
             }
         }
-        assertThat(operations).isEqualTo(20);
+        assertThat(operations).isEqualTo(25);
         assertReferencesResolve(spec, spec);
     }
 
@@ -280,6 +281,11 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
                 post /api/orders/{id}/ship 200 OrderStatusChangeRequest OrderResponse ADMIN false
                 post /api/orders/{id}/deliver 200 OrderStatusChangeRequest OrderResponse ADMIN false
                 post /api/orders/{id}/cancel 200 OrderStatusChangeRequest OrderResponse ADMIN false
+                get /api/admin/reports/sales/summary 200 - SalesSummaryResponse ADMIN false
+                get /api/admin/reports/sales/daily 200 - DailySalesResponse ADMIN false
+                get /api/admin/reports/sales/top-products 200 - TopProductsResponse ADMIN false
+                get /api/admin/reports/inventory/low-stock 200 - LowStockResponse ADMIN false
+                get /api/admin/reports/inventory/adjustments 200 - StockAdjustmentSummaryResponse ADMIN false
                 """;
         for (String line : contracts.strip().split("\\R")) {
             String[] contract = line.strip().split(" ");
@@ -343,6 +349,26 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
             assertThat(transition.path("requestBody").path("required").asBoolean()).isFalse();
             assertThat(transition.path("description").asText()).contains("Optional JSON reason");
         }
+    }
+
+    @Test
+    void adminReportsDocumentCohortUtcLimitsAndNonPaymentValues() {
+        var spec = specification();
+        for (String path : List.of("sales/summary", "sales/daily", "sales/top-products")) {
+            var operation = spec.path("paths").path("/api/admin/reports/" + path).path("get");
+            assertThat(operation.path("description").asText()).contains("ADMIN", "UTC", "payment revenue");
+            assertThat(parameter(operation, "from").at("/schema/format").asText()).isEqualTo("date");
+            assertThat(parameter(operation, "from").path("description").asText()).contains("366", "inclusive");
+        }
+        var paths = spec.path("paths");
+        assertThat(parameter(paths.path("/api/admin/reports/sales/daily").path("get"), "limit").at("/schema/maximum").asInt()).isEqualTo(366);
+        assertThat(parameter(paths.path("/api/admin/reports/sales/top-products").path("get"), "limit").at("/schema/default").asInt()).isEqualTo(10);
+        assertThat(parameter(paths.path("/api/admin/reports/inventory/low-stock").path("get"), "threshold").at("/schema/minimum").asInt()).isZero();
+        assertThat(spec.at("/components/schemas/SalesSummaryResponse/properties/deliveredOrderValue/type").asText()).isEqualTo("number");
+        assertThat(spec.at("/components/schemas/ReportPeriod/properties/dateBasis/enum").toString())
+                .contains("ORDER_CREATED_AT", "STOCK_MOVEMENT_CREATED_AT");
+        assertThat(paths.path("/api/admin/reports/inventory/adjustments").path("get").path("description").asText())
+                .contains("pre-journal", "MANUAL_RESTOCK", "MANUAL_ADJUSTMENT");
     }
 
     private JsonNode specification() {

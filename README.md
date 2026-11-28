@@ -10,6 +10,8 @@ Customers register, log in, browse products, and create/read their own orders. A
 
 Prices are read from the database and snapshotted when ordering. Order/items, stock changes, inventory movements, and any idempotency receipt commit or roll back together. The project remains one Spring Boot application and one PostgreSQL database. There is no frontend application, payment/carrier integration, microservice, Redis, Kafka, refresh-token flow, or user/role administration API.
 
+ADMIN reports aggregate delivered-order values and manual inventory changes directly in PostgreSQL. They explicitly use creation-date cohorts and distinguish order value from payment revenue.
+
 [Swagger UI](http://localhost:8080/swagger-ui/index.html) is available after startup. [FINAL_REVIEW.md](FINAL_REVIEW.md) records the 21 November verification; [REVIEW_2026-11-28.md](REVIEW_2026-11-28.md) records the review before status history was added. [INTERVIEW_PREP.md](INTERVIEW_PREP.md) explains the source in Vietnamese. [REVIEW.md](REVIEW.md) is historical and predates the current security/API contract.
 
 ### Core business rules
@@ -32,8 +34,8 @@ Prices are read from the database and snapshotted when ordering. Order/items, st
 | --- | --- |
 | Language / build | Java 21, Maven 3.9.11 via Maven Wrapper |
 | Application | Spring Boot 3.5.16, Spring Web / MVC |
-| Persistence | Spring Data JPA, Hibernate, Spring JDBC for key arbitration |
-| Database / migrations | PostgreSQL 17, Flyway V1-V10 |
+| Persistence | Spring Data JPA, Hibernate, Spring JDBC for key arbitration and report aggregates |
+| Database / migrations | PostgreSQL 17, Flyway V1-V11 |
 | Authentication | Spring Security 6.5.11, OAuth2 Resource Server / JOSE, Nimbus JWT |
 | Password storage | Spring BCryptPasswordEncoder, cost 12 |
 | Validation | Jakarta Validation and service guards |
@@ -53,6 +55,7 @@ Spring Boot manages security/Nimbus dependency versions in [pom.xml](pom.xml). s
 - Read-only, ownership-scoped order status history with USER/SYSTEM actors, optional lifecycle reasons and database pagination; changes and history commit/roll back together.
 - Deduct stock at creation only; cancel restores stock once. Fulfillment does not deduct stock again.
 - Configurable automatic expiration of unconfirmed orders using Spring Scheduling, bounded database batches, per-order transactions and deterministic Clock-based tests.
+- ADMIN-only order summary, daily delivered-order value, top-selling products, current low-stock products and manual inventory movement totals; database aggregates and bounded DTO responses, without payment/revenue claims.
 - Manual restock, signed stock adjustments, and paginated inventory history with opening/order/manual movements.
 - Optional persistent Idempotency-Key scoped to the authenticated user, including concurrent retries and rollback recovery.
 - CUSTOMER registration, BCrypt password hashes, short-lived JWT login, role authorization, and database ownership checks.
@@ -76,7 +79,7 @@ Controllers define HTTP contracts. Services enforce method permissions and order
 
 JWT authentication uses Spring Security's bearer-token filter. [JwtConfig](src/main/java/com/example/ordermanagement/security/JwtConfig.java) pins HS256 and validates timestamps, issuer, audience, subject, and role. [SecurityConfig](src/main/java/com/example/ordermanagement/security/SecurityConfig.java) also verifies that the database user still exists and the role still matches the token. This adds a database read per authenticated HTTP request; there is no HTTP session or token cache.
 
-Packages: `auth/` contains user persistence, DTOs, login/registration, and bootstrap; `security/` contains JWT and authorization configuration; `product/`, `order/`, and `inventory/` contain business code; `common/` contains errors and page DTOs; `config/` contains OpenAPI configuration.
+Packages: `auth/` contains user persistence, DTOs, login/registration, and bootstrap; `security/` contains JWT and authorization configuration; `product/`, `order/`, and `inventory/` contain business code; `report/` contains ADMIN read-only aggregates and scalar DTOs; `common/` contains errors and page DTOs; `config/` contains OpenAPI configuration.
 
 ## Database Schema and Relationships
 
@@ -115,6 +118,8 @@ Migration [V9](src/main/resources/db/migration/V9__order_status_history.sql) add
 
 Migration [V10](src/main/resources/db/migration/V10__automatic_order_expiration.sql) preserves V1-V9 and existing events. Existing actors remain USER; a SYSTEM expiration event has no user FK and must describe CREATED -> CANCELLED with a reason. No system/admin account or old event is manufactured. A partial `(created_at, id) WHERE status='CREATED'` index supports the expiration cutoff and ordered scalar batches. [OrderExpirationIT](src/test/java/com/example/ordermanagement/integration/OrderExpirationIT.java) checks the actual candidate projection and a PostgreSQL EXPLAIN on 20,000 representative rows; the local plan is written to `target/order-expiration-explain.txt`. This is query-plan evidence, not a throughput benchmark.
 
+Migration [V11](src/main/resources/db/migration/V11__index_manual_movement_reporting.sql) adds only a partial `stock_movements(created_at)` index for MANUAL_ADJUSTMENT/MANUAL_RESTOCK. V1-V10 and existing business data remain unchanged. This supports global manual-movement date ranges; the existing `(product_id, created_at, id)` index serves per-product history and cannot efficiently seek a global time range alone. The new index adds storage and maintenance for manual entries; order deduction/cancellation entries add no tuples to it. Query-plan evidence and deliberately omitted indexes are explained below.
+
 User ownership, receipt-order and movement-reference foreign keys use RESTRICT. Order items use ON DELETE CASCADE for their parent order; there is no order-deletion API, and journal/receipt references protect recorded orders. A user_id index supports order FK checks; the scoped key index also covers receipt user FK lookups. Stock history uses `(product_id, created_at DESC, id DESC)`. The price/ID index supports selective price pages. No plain name index is claimed to accelerate `%keyword%`; pg_trgm is not installed. See [ProductSearchIT](src/test/java/com/example/ordermanagement/integration/ProductSearchIT.java) for generated SQL and measured query plans, not a throughput benchmark.
 
 ## API Endpoints
@@ -143,6 +148,11 @@ Base URL: `http://localhost:8080`. JSON bodies. Supply `Authorization: Bearer <a
 | POST | `/api/orders/{id}/ship` | ADMIN; CONFIRMED -> SHIPPED | 200 |
 | POST | `/api/orders/{id}/deliver` | ADMIN; SHIPPED -> DELIVERED | 200 |
 | POST | `/api/orders/{id}/cancel` | ADMIN; CREATED -> CANCELLED | 200 |
+| GET | `/api/admin/reports/sales/summary` | ADMIN; creation-cohort counts and delivered-order values | 200 |
+| GET | `/api/admin/reports/sales/daily` | ADMIN; delivered-order values by UTC creation day | 200 |
+| GET | `/api/admin/reports/sales/top-products` | ADMIN; quantity in delivered orders | 200 |
+| GET | `/api/admin/reports/inventory/low-stock` | ADMIN; current stock at/below threshold | 200 |
+| GET | `/api/admin/reports/inventory/adjustments` | ADMIN; manual movement totals in period | 200 |
 
 Customer lookups use `findByIdAndUserId`; another customer's order and an absent order both return 404. ADMIN reads any order, including legacy unowned records. HTTP routes and service `@PreAuthorize` checks enforce roles. No client `role` or `userId` can override this: unknown JSON fields are rejected.
 
@@ -271,6 +281,74 @@ A failed history/stock/status write rolls back that entire order transaction; th
 Expiration does not delete or mutate an idempotency receipt. A retry of a previously successful POST still returns 200 with its original CREATED response; use GET to see the current CANCELLED state. A new intended purchase needs a new key.
 
 For a short **local-only** demo, set TTL to `20s`, poll interval to `5s` and initial delay to `5s`, restart the API, then use requests 117-121 in [requests.http](requests.http). Create one order and leave it unconfirmed; after its deadline and a sweep, inspect CANCELLED, a SYSTEM event with `performedById: null`, and one stock restoration. Repeating the reads/retry does not restore inventory again. Restore the 30-minute default before the normal fulfillment demo. Automated business tests use a fixed Clock and SQL fixtures, never Thread.sleep to advance expiration time.
+
+### ADMIN sales and inventory reporting
+
+These endpoints require ADMIN in both the existing `/api/admin/**` HTTP rule and [AdminReportService](src/main/java/com/example/ordermanagement/report/AdminReportService.java) method security. Anonymous requests return 401; CUSTOMER returns 403. Reports are read-only and include all owners and legacy unowned orders. They do not change order lifecycle, stock, expiration or idempotency receipts.
+
+**Meaning of sales:** only orders whose **current** status is DELIVERED contribute value or product quantity. CREATED, CONFIRMED, SHIPPED and CANCELLED still count in the summary but contribute no sales value. Manual and automatic cancellations are treated identically. Money uses original `customer_orders.total_amount` and `order_items.subtotal` snapshots with BigDecimal, never current catalog prices. No payment capture/refund data exists; these are **delivered-order values, not payment revenue**, profit or inventory valuation. The project still assumes one implicit currency.
+
+**Dates:** sales are creation-cohort reports: `from`/`to` select **order createdAt**, not delivery/history/payment time. Daily grouping also uses UTC order creation date. For example, an order created on November 1 and delivered in December contributes to the November 1 cohort once DELIVERED. Past cohorts can change as fulfillment progresses; this is not an as-of historical status report. This choice includes pre-V9 delivered orders without inventing a missing delivery timestamp. The response explicitly returns `dateBasis: "ORDER_CREATED_AT"` and `timezone: "UTC"`.
+
+`from` and `to` are optional ISO dates (`YYYY-MM-DD`), **both inclusive**, with years 0001-9999 and a maximum of 366 inclusive days. `to` defaults to today's UTC date; missing `from` defaults to 29 days before the resolved `to`. Reversed/oversized ranges, invalid dates and invalid result limits return 400. SQL compares `created_at >= startOfFromUtc AND created_at < startOfDayAfterToUtc`; fractional-second events on the final date are included without wrapping the indexed timestamp column in a WHERE function. Defaults use the shared Clock bean, independent of the JVM/session timezone.
+
+| Report | Parameters beyond from/to | Result rules |
+| --- | --- | --- |
+| Sales summary | None | All five status keys; total/delivered counts, delivered sum and average. Average rounded half up to two decimals in SQL. Empty money/counts are zero. |
+| Daily sales | `limit=31`, 1-366 | Nonempty creation days only, date ASC. Limit applies after grouping, so it truncates earliest output days rather than input orders. |
+| Top products | `limit=10`, 1-100 | Delivered item quantity DESC, product ID ASC for ties; includes inactive products. Name/active are current metadata; value is item snapshot subtotal. |
+| Low stock | `threshold=5` (nonnegative int), `active=true`, `limit=20` (1-100); **no date range** | Current stock <= threshold, including zero; stock ASC, ID ASC. active=false selects inactive only. Empty list is valid. |
+| Adjustments | None | Movement createdAt range, explicitly `STOCK_MOVEMENT_CREATED_AT`; always two type rows, including zero rows when empty. |
+
+Manual totals include **MANUAL_RESTOCK** and signed **MANUAL_ADJUSTMENT**, across active/inactive products: movement count, added/removed positive magnitudes and signed net quantity. INITIAL_STOCK, ORDER_DEDUCTION and ORDER_CANCELLATION are excluded. Quantities use long; SQL casts before negation to avoid int overflow. This is not a reconstruction of historical stock: older pre-journal changes were never backfilled, and current stock also reflects order movements.
+
+[AdminReportRepository](src/main/java/com/example/ordermanagement/report/AdminReportRepository.java) executes one parameterized PostgreSQL SELECT per report using the existing Spring JDBC support. COUNT/FILTER, SUM, AVG/ROUND, GROUP BY and LIMIT run in the database; row mappers build scalar DTOs. Summary/daily query orders directly, avoiding order-total multiplication by item joins. Top products join items once and sum their quantities/subtotals. No entity graphs, lazy loading, per-product SELECTs or Java-side aggregation/pagination are used. Each SELECT has one PostgreSQL statement snapshot; separate HTTP report calls are not a shared cross-request snapshot.
+
+The one-query count refers to report data access. Bearer authentication retains the existing fixed database user/role lookup before the service runs; it does not add one query per result row.
+
+**Query plans and index tradeoffs:** [AdminReportingIT](src/test/java/com/example/ordermanagement/integration/AdminReportingIT.java) runs EXPLAIN ANALYZE/BUFFERS against the exact parameterized repository SQL, using 50,000 orders/items/movements and 10,004 products. It also measures the manual query without V11's index using transactional DROP INDEX followed by rollback, then with the restored index. Plans are saved locally in `target/admin-report-explain.txt`. The initial manual query scanned 50,000 movement rows to select 28 in a one-day period; the new partial time index targets that selective access pattern. Existing `customer_orders(created_at)` and `(order_id,product_id)` item indexes already support the tested sales ranges/joins, so no additional sales index is added. Low-stock uses a database scan/sort on this small catalog; a stock index would incur maintenance on every stock update from ordering, restock and adjustment. That write cost is intentionally avoided until a larger workload justifies it. These are fixture-specific plans, not production latency or throughput guarantees; LIMIT bounds output, not aggregate input work.
+
+Examples below are **illustrative results from the integration fixture**, not seeded demo data. Actual values depend on your database. Use `Authorization: Bearer <ADMIN_ACCESS_TOKEN>` for each request; executable examples 122-131 are in [requests.http](requests.http).
+
+```http
+GET /api/admin/reports/sales/summary?from=2026-11-01&to=2026-11-02
+```
+
+```json
+{"period":{"from":"2026-11-01","to":"2026-11-02","timezone":"UTC","dateBasis":"ORDER_CREATED_AT"},"totalOrders":7,"ordersByStatus":{"CREATED":1,"CONFIRMED":1,"SHIPPED":1,"DELIVERED":3,"CANCELLED":1},"deliveredOrders":3,"deliveredOrderValue":18.20,"averageDeliveredOrderValue":6.07}
+```
+
+```http
+GET /api/admin/reports/sales/daily?from=2026-11-01&to=2026-11-02&limit=31
+```
+
+```json
+{"period":{"from":"2026-11-01","to":"2026-11-02","timezone":"UTC","dateBasis":"ORDER_CREATED_AT"},"limit":31,"days":[{"date":"2026-11-01","deliveredOrders":2,"deliveredOrderValue":3.20},{"date":"2026-11-02","deliveredOrders":1,"deliveredOrderValue":15.00}]}
+```
+
+```http
+GET /api/admin/reports/sales/top-products?from=2026-11-01&to=2026-11-02&limit=1
+```
+
+```json
+{"period":{"from":"2026-11-01","to":"2026-11-02","timezone":"UTC","dateBasis":"ORDER_CREATED_AT"},"limit":1,"products":[{"productId":3,"name":"Inactive","active":false,"deliveredQuantity":3,"deliveredItemValue":15.00}]}
+```
+
+```http
+GET /api/admin/reports/inventory/low-stock?threshold=5&active=true&limit=1
+```
+
+```json
+{"threshold":5,"active":true,"limit":1,"products":[{"productId":2,"name":"Beta","stockQuantity":0,"active":true}]}
+```
+
+```http
+GET /api/admin/reports/inventory/adjustments?from=2026-11-01&to=2026-11-02
+```
+
+```json
+{"period":{"from":"2026-11-01","to":"2026-11-02","timezone":"UTC","dateBasis":"STOCK_MOVEMENT_CREATED_AT"},"movements":[{"type":"MANUAL_ADJUSTMENT","movementCount":2,"addedQuantity":5,"removedQuantity":3,"netQuantity":2},{"type":"MANUAL_RESTOCK","movementCount":2,"addedQuantity":14,"removedQuantity":0,"netQuantity":14}]}
+```
 
 ### Validation, HTTP status, and errors
 
@@ -484,15 +562,15 @@ Linux/macOS:
 
 The first command runs unit/MVC tests without Docker, a database, .env or production secrets. The integration profile also runs real PostgreSQL Testcontainers; Docker must be available. Test credentials/signing keys are generated at runtime. Surefire discovers *Test, Failsafe discovers *IT. `verify` includes the unit/MVC suite again; those repeated executions are not added twice to the totals below.
 
-Local automatic-expiration verification on **28 November 2026**, Windows / Java 21 / Maven Wrapper 3.9.11: `test` and the final `clean verify -Pintegration` completed with **BUILD SUCCESS**. The standalone `test` ran **482** cases. The final verification passed **706** cases across **32** classes, with **zero failures, errors or skipped tests**:
+Local ADMIN-reporting verification on **28 November 2026**, Windows / Java 21 / Maven Wrapper 3.9.11: `test` and the final `clean verify -Pintegration` completed with **BUILD SUCCESS**. The standalone `test` ran **514** cases. The final verification passed **766** cases across **35** classes, with **zero failures, errors or skipped tests**:
 
 | Group | Passed | Evidence |
 | --- | ---: | --- |
-| Unit | 254 | Domain/Mockito service tests and real Nimbus JWT validator tests; no database |
-| MVC slice | 228 | HTTP binding, validation, error shape and security filters; business services/repositories mocked |
-| PostgreSQL integration | 224 | Real JPA/JDBC transactions, SQL constraints, ownership, HTTP authentication, migrations and controlled lock races |
+| Unit | 268 | Domain/Mockito service tests and real Nimbus JWT validator tests; no database |
+| MVC slice | 246 | HTTP binding, validation, error shape and security filters; business services/repositories mocked |
+| PostgreSQL integration | 252 | Real JPA/JDBC transactions, SQL constraints, ownership, HTTP authentication, migrations and controlled lock races |
 
-XML reports are generated in `target/surefire-reports` and `target/failsafe-reports` and excluded from Git. Local feature logs are `.cache/expiration-unit.log` and `.cache/expiration-full-verify.log`; focused verification additionally covered OpenAPI/migrations/history/expiration before the full run. The prior 668-case status-history verification is historical. The earlier 593-case result remains historical in [FINAL_REVIEW.md](FINAL_REVIEW.md). Counts include parameterized cases; they are not coverage percentages or performance results.
+XML reports are generated in `target/surefire-reports` and `target/failsafe-reports` and excluded from Git. Local feature logs are `.cache/reporting-unit-final.log` and `.cache/reporting-full-verify.log`; focused verification additionally covered OpenAPI/migrations/reporting before the full run. The prior 706-case expiration and 668-case status-history verifications are historical. The earlier 593-case result remains historical in [FINAL_REVIEW.md](FINAL_REVIEW.md). Counts include parameterized cases; they are not coverage percentages or performance results.
 
 | Verification area | Main integration evidence |
 | --- | --- |
@@ -504,13 +582,14 @@ XML reports are generated in `target/surefire-reports` and `target/failsafe-repo
 | CUSTOMER scope, ADMIN legacy orders, summary projection without item queries | [OrderListingIT](src/test/java/com/example/ordermanagement/integration/OrderListingIT.java) |
 | Restock/adjustment, history, overflow, SQL failure rollback, inventory races | [InventoryManagementIT](src/test/java/com/example/ordermanagement/integration/InventoryManagementIT.java) |
 | Status creation/transitions, actor/reason, ownership, SQL rollback in both directions, idempotent replay and controlled transition races | [OrderStatusHistoryIT](src/test/java/com/example/ordermanagement/integration/OrderStatusHistoryIT.java) |
-| Empty database and each V1-V9 baseline upgraded to V10; preserved data and USER attribution, no invented history/accounts | [MigrationCompatibilityIT](src/test/java/com/example/ordermanagement/integration/MigrationCompatibilityIT.java) |
+| Empty database and each V1-V10 baseline upgraded to V11; preserved data and USER attribution, no invented history/accounts | [MigrationCompatibilityIT](src/test/java/com/example/ordermanagement/integration/MigrationCompatibilityIT.java) |
 | Fixed-clock deadlines, repeated execution, multi-batch failures/retry, SQL rollback, confirmation/cancel/scheduler races and expiration index plan | [OrderExpirationIT](src/test/java/com/example/ordermanagement/integration/OrderExpirationIT.java) |
-| All 20 operations: DTOs, permissions in documentation, success/error statuses, Swagger HTTP assets | [ApiDocumentationIT](src/test/java/com/example/ordermanagement/integration/ApiDocumentationIT.java) |
+| ADMIN scalar aggregates, empty data, snapshots, UTC/calendar boundaries, role authorization and exact-SQL EXPLAIN plans | [AdminReportingIT](src/test/java/com/example/ordermanagement/integration/AdminReportingIT.java) |
+| All 25 operations: DTOs, permissions in documentation, success/error statuses, Swagger HTTP assets | [ApiDocumentationIT](src/test/java/com/example/ordermanagement/integration/ApiDocumentationIT.java) |
 
 Rollback tests deliberately fail SQL writes and inspect persisted state after the transaction ends. Controlled concurrency tests observe PostgreSQL `pg_stat_activity.wait_event_type = 'Lock'` before releasing the first transaction. Mockito tests do not prove either behavior; these races do not exhaust all possible schedules.
 
-The [GitHub Actions workflow](.github/workflows/ci.yml) checks Docker, then runs `./mvnw -B -ntp verify -Pintegration` on push/PR with Java 21 and a 20-minute timeout. This includes unit/MVC tests, fresh migration, V1-V9 upgrades to V10 and all PostgreSQL integration tests. The Unix wrapper is versioned executable with LF endings. Local test results are separate from GitHub Actions run results.
+The [GitHub Actions workflow](.github/workflows/ci.yml) checks Docker, then runs `./mvnw -B -ntp verify -Pintegration` on push/PR with Java 21 and a 20-minute timeout. This includes unit/MVC tests, fresh migration, V1-V10 upgrades to V11 and all PostgreSQL integration tests. The Unix wrapper is versioned executable with LF endings. Local test results are separate from GitHub Actions run results.
 
 Docker Compose smoke verification on **21 November 2026** also built the API with the current Dockerfile and ran `scripts/demo.ps1` twice: first on a fresh database, then on the populated database. Both runs completed with stock 22 and seven movements per new keyboard. Headless Chrome rendered all 19 Swagger operations with Authorize. PostgreSQL-only Compose worked without JWT configuration; login and an existing token still worked after recreating the API with bootstrap disabled and its password removed. The isolated verification stack/volume and temporary credentials were cleaned up. These smoke checks are additional to the JUnit count.
 
@@ -533,3 +612,4 @@ Docker Compose smoke verification on **21 November 2026** also built the API wit
 - **Audit scope:** No backfill for legacy stock or pre-V9 order status events; stock movements have no actor-user field, and availability changes have no audit history. Order status events record their authenticated USER actor or SYSTEM expiration attribution and optional reason. Immutability is enforced through application mapping/API, not against direct database administrators. Legacy orders/receipts retain nullable ownership as documented.
 - **Concurrency and scale:** Metadata edits use the product lock but have no @Version/ETag to detect stale edit intent. Page size/offset bounds do not make large offsets cheap. Name substring search has no trigram index; order filters may need composite indexes after representative EXPLAIN measurements. Controlled lock-race tests are not exhaustive stress tests or throughput benchmarks.
 - **Business scope:** No payment, currency conversion, tax/discount calculation, carrier integration, frontend, or distributed transaction. Monetary values use a single implicit currency; production currency rules are not modeled.
+- **Reporting scope:** Sales use UTC creation-date cohorts and current DELIVERED status, not payment or delivery dates and not historical as-of statuses. Past cohorts can change with fulfillment. Manual summaries cannot reconstruct pre-journal stock. Date/result bounds do not guarantee query latency for arbitrarily large datasets; reports execute on the primary PostgreSQL database with no warehouse or cache.

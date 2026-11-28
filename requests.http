@@ -16,6 +16,9 @@
 @orderId = {{createOrder.response.body.$.id}}
 @unusedProductId = {{createUnusedProduct.response.body.$.id}}
 @fulfillmentOrderId = {{createFulfillmentOrder.response.body.$.id}}
+# Inclusive UTC creation dates for sales reports; change to the dates of your demo orders.
+@reportFrom = 2026-11-01
+@reportTo = 2026-11-28
 
 ### Authentication: Register CUSTOMER once (409 if email already exists)
 # @name registerCustomer
@@ -730,3 +733,46 @@ Content-Type: application/json
 Idempotency-Key: expiry-demo-{{keyboardId}}
 
 {"items":[{"productId":{{keyboardId}},"quantity":1}]}
+
+### 122. ADMIN Sales Summary -> 200; all status counts, DELIVERED snapshot values only
+# UTC order CREATION cohort, not delivery/payment dates or payment revenue. Default range: last 30 UTC dates.
+GET {{baseUrl}}/api/admin/reports/sales/summary?from={{reportFrom}}&to={{reportTo}}
+Authorization: Bearer {{adminToken}}
+
+### 123. ADMIN Daily Delivered-Order Value -> 200; nonempty creation days ASC
+# Limit caps grouped output days, not the orders aggregated. Max 366 inclusive dates and limit 366.
+GET {{baseUrl}}/api/admin/reports/sales/daily?from={{reportFrom}}&to={{reportTo}}&limit=31
+Authorization: Bearer {{adminToken}}
+
+### 124. ADMIN Top-Selling Products -> 200; delivered quantity DESC, product ID ASC
+# Includes inactive products; money uses OrderItem subtotal snapshots, never current product price.
+GET {{baseUrl}}/api/admin/reports/sales/top-products?from={{reportFrom}}&to={{reportTo}}&limit=10
+Authorization: Bearer {{adminToken}}
+
+### 125. ADMIN Low Stock -> 200; CURRENT stock <= threshold, active catalog only
+GET {{baseUrl}}/api/admin/reports/inventory/low-stock?threshold=5&active=true&limit=20
+Authorization: Bearer {{adminToken}}
+
+### 126. ADMIN Manual Inventory Totals -> 200; two type rows even when no movements
+# Date basis is movement createdAt; only MANUAL_RESTOCK/MANUAL_ADJUSTMENT, no order or initial movements.
+GET {{baseUrl}}/api/admin/reports/inventory/adjustments?from={{reportFrom}}&to={{reportTo}}
+Authorization: Bearer {{adminToken}}
+
+### 127. CUSTOMER Cannot Access Global Reports -> 403
+GET {{baseUrl}}/api/admin/reports/sales/summary
+Authorization: Bearer {{customerToken}}
+
+### 128. Anonymous Report Request -> 401
+GET {{baseUrl}}/api/admin/reports/inventory/low-stock
+
+### 129. Reversed Date Range -> 400; also rejects periods over 366 inclusive UTC days
+GET {{baseUrl}}/api/admin/reports/sales/daily?from=2026-11-03&to=2026-11-01
+Authorization: Bearer {{adminToken}}
+
+### 130. Invalid Report Limit -> 400
+GET {{baseUrl}}/api/admin/reports/sales/top-products?limit=101
+Authorization: Bearer {{adminToken}}
+
+### 131. ADMIN Low Stock Among Inactive Products -> 200; active=false means inactive only
+GET {{baseUrl}}/api/admin/reports/inventory/low-stock?threshold=5&active=false&limit=20
+Authorization: Bearer {{adminToken}}
