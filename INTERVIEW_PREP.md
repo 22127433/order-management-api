@@ -4,7 +4,7 @@ Tài liệu được cập nhật theo source ngày **17/11/2026**, bao gồm Pr
 
 Project có CRUD/tìm kiếm/lọc/phân trang Product và vòng đời Order: CREATED → CONFIRMED → SHIPPED → DELIVERED hoặc CREATED → CANCELLED. Stock trừ khi tạo, chỉ hoàn khi hủy từ CREATED. POST tạo Order hỗ trợ Idempotency-Key lưu PostgreSQL; restock chưa có cơ chế này. Đã có đăng ký/đăng nhập JWT, CUSTOMER/ADMIN và ownership của Order qua AppUser; chưa có thanh toán hoặc hồ sơ khách hàng riêng. Căn cứ bảo mật: [AuthService][authservice], [SecurityConfig][securityconfig], [V6][securityschema]. Căn cứ tính năng retry: [IdempotentOrderService][idemservice], [V5][idemschema]. CustomerOrder không phải entity Customer. Căn cứ: [ProductController][pc], [OrderController][oc], [OrderService][os], [OrderStatus][status], [pom.xml][pom].
 
-Kiểm chứng sau Order Status History ngày **28/11/2026** có **668 lượt pass**: 234 unit, 228 MVC slice, 206 PostgreSQL integration; không failure/error/skip, trên 30 class. Mốc 593 lượt ngày21/11 là lịch sử. Xem [README — Testing](README.md#testing) và XML Surefire/Failsafe local. Mốc 339 lượt ngày 17/11 và 67 lượt trong [REVIEW.md][review] là lịch sử, không dùng thay kết quả mới. Không suy diễn số test thành coverage hay hiệu năng.
+Kiểm chứng sau Automatic Order Expiration ngày **28/11/2026** có **706 lượt pass**: 254 unit, 228 MVC slice, 224 PostgreSQL integration; không failure/error/skip, trên 32 class. Mốc 593 lượt ngày21/11 là lịch sử. Xem [README — Testing](README.md#testing) và XML Surefire/Failsafe local. Mốc 339 lượt ngày 17/11 và 67 lượt trong [REVIEW.md][review] là lịch sử, không dùng thay kết quả mới. Không suy diễn số test thành coverage hay hiệu năng.
 
 ## Mục lục
 
@@ -518,7 +518,7 @@ Các scenario lifecycle bổ sung trong cùng class:
 
 **Chờ khóa thật:** Hai test overlap cũ kiểm tra overselling và cancel trùng; ba test lifecycle concurrency mới kiểm tra duplicate action, hai chiều confirm–cancel và adjacent actions. Tất cả dùng pg_stat_activity để xác nhận wait trước commit. Reversed-items chỉ là regression scenario; unit inOrder chỉ kiểm tra mock. Căn cứ: [OrderManagementIT][it], [OrderServiceTest][ost].
 
-**Không suy diễn:** 668 lượt gồm 234 unit, 228 MVC slice và 206 PostgreSQL IT; không phải tất cả đều chứng minh database. Không có kết luận mọi interleaving đều không deadlock, 100% coverage hay throughput production. Căn cứ: [README Testing](README.md#testing), [OrderManagementIT][it], [AuthenticationAuthorizationIT][authit], [pom.xml][pom].
+**Không suy diễn:** 706 lượt gồm 254 unit, 228 MVC slice và 224 PostgreSQL IT; không phải tất cả đều chứng minh database. Không có kết luận mọi interleaving đều không deadlock, 100% coverage hay throughput production. Căn cứ: [README Testing](README.md#testing), [OrderManagementIT][it], [AuthenticationAuthorizationIT][authit], [pom.xml][pom].
 
 **Trả lời ngắn:** “Em có unit test cho quyết định nghiệp vụ, nhưng em không dùng mock để kết luận transaction đúng. Hai SQL-failure test kiểm tra rollback với PostgreSQL, và hai overlap test quan sát request thực sự chờ row lock. Đây là bằng chứng cho các kịch bản được test, không phải benchmark hay lời bảo đảm mọi tình huống.” [Integration test][it].
 
@@ -828,7 +828,7 @@ OrderResponse dùng unitPrice/subtotal đã lưu trong OrderItem và totalAmount
 
 #### D10. Vì sao số lượt test lớn hơn số method Java?
 
-Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest chỉ có một method nhưng kiểm tra 25 cặp trạng thái; OrderServiceTest có 20 method và 43 lượt do quantity/valid/invalid transition chạy nhiều dữ liệu. Báo cáo hiện có 668 lượt trên 30 class; đọc XML Surefire/Failsafe để biết kết quả chạy, không đếm method rồi suy ra tất cả pass. Căn cứ: [OrderStatusTest][statustest], [OrderServiceTest][ost], [README Testing](README.md#testing), [pom.xml][pom].
+Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest chỉ có một method nhưng kiểm tra 25 cặp trạng thái; OrderServiceTest có 20 method và 43 lượt do quantity/valid/invalid transition chạy nhiều dữ liệu. Báo cáo hiện có 706 lượt trên 32 class; đọc XML Surefire/Failsafe để biết kết quả chạy, không đếm method rồi suy ra tất cả pass. Căn cứ: [OrderStatusTest][statustest], [OrderServiceTest][ost], [README Testing](README.md#testing), [pom.xml][pom].
 
 ### 7.3. Năm điểm có thể cải thiện — chưa triển khai
 
@@ -846,7 +846,7 @@ Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest c
 
 Điểm em tập trung là tính nhất quán tồn kho. Khi tạo đơn, service lấy pessimistic write lock trên product theo ID tăng dần, kiểm tra toàn bộ stock rồi mới trừ kho và lưu đơn trong một transaction. Khi hủy, em khóa order để tránh hoàn kho hai lần. Tiền được tính bằng BigDecimal và giá lúc đặt hàng được giữ trong item.
 
-Về kiểm thử, em có unit test Mockito và integration test PostgreSQL/Testcontainers. Lần chạy local mới ghi nhận 668 lượt pass, gồm SQL rollback, chờ row lock và hai chiều confirm–cancel. Project có BCrypt, JWT và ownership theo CUSTOMER/ADMIN; chưa có thanh toán, refresh token hoặc số liệu hiệu năng production; em có thể trình bày rõ giới hạn đó.”
+Về kiểm thử, em có unit test Mockito và integration test PostgreSQL/Testcontainers. Lần chạy local mới ghi nhận 706 lượt pass, gồm SQL rollback, chờ row lock và hai chiều confirm–cancel. Project có BCrypt, JWT và ownership theo CUSTOMER/ADMIN; chưa có thanh toán, refresh token hoặc số liệu hiệu năng production; em có thể trình bày rõ giới hạn đó.”
 
 Căn cứ cho nội dung giới thiệu: [controllers][pc], [OrderController][oc], [OrderService][os], [OrderItem][item], [test PostgreSQL][it], [dependencies][pom], [review][review]. Thời gian cần luyện đọc thực tế, không coi số giây là kết quả đã đo.
 
@@ -864,7 +864,7 @@ Khi hủy đơn, em khóa order trước để hai request không cùng thấy C
 
 Lifecycle còn có CREATED → CONFIRMED → SHIPPED → DELIVERED. Mỗi action khóa order trước khi kiểm tra, không trừ stock thêm. Confirm và cancel cạnh tranh thì chỉ nhánh hợp lệ theo trạng thái đã commit được tiếp tục; hai action liền nhau có thể cùng thành công nếu đúng thứ tự. Căn cứ: [OrderStatus][status], [OrderService][os], [test lifecycle concurrency][it].
 
-Về test, Mockito giúp em kiểm tra rule nghiệp vụ nhanh nhưng không chứng minh transaction. Em dùng PostgreSQL Testcontainers để gây lỗi stock UPDATE sau khi đã INSERT đơn và kiểm tra DB rollback. Với concurrency, test giữ transaction đầu, nhìn pg_stat_activity để xác nhận request thứ hai thật sự chờ lock, rồi mới cho commit. Lần chạy local hiện có 668 lượt test pass; em không coi đó là coverage hay benchmark. Căn cứ: [unit tests][ost], [integration tests][it], [review][review].
+Về test, Mockito giúp em kiểm tra rule nghiệp vụ nhanh nhưng không chứng minh transaction. Em dùng PostgreSQL Testcontainers để gây lỗi stock UPDATE sau khi đã INSERT đơn và kiểm tra DB rollback. Với concurrency, test giữ transaction đầu, nhìn pg_stat_activity để xác nhận request thứ hai thật sự chờ lock, rồi mới cho commit. Lần chạy local hiện có 706 lượt test pass; em không coi đó là coverage hay benchmark. Căn cứ: [unit tests][ost], [integration tests][it], [review][review].
 
 Project có authentication JWT, authorization CUSTOMER/ADMIN và ownership tại DB; chưa có payment, refresh token, logout/revocation từng token hoặc rate limiting. Idempotency scope theo user và giữ receipt vô hạn; restock chưa nhận key. Em ưu tiên retention, vòng đời credential và chống lạm dụng khi mở rộng. Em có thể trace code và phân biệt unit mock với kiểm chứng HTTP/PostgreSQL thật. Căn cứ: [AuthService][authservice], [SecurityConfig][securityconfig], [OrderService][os], [V6][securityschema].
 
@@ -1380,17 +1380,17 @@ Hai test rollback parameterized hiện có cũng chạy MANUAL_ADJUSTMENT: movem
 
 **Đối chiếu hợp đồng:** [ApiDocumentationIT][apidocit].everyEndpointDocumentsItsPermissionSuccessStatusAndActualRequestResponseDtos đọc spec thật qua HTTP, sau V9 kiểm tra20 operations: public có security=[]; endpoint bảo vệ kế thừa bearerAuth, mô tả đúng role và401/403; DTO request/response/page đúng class; DELETE204 không body. Test không thay thế authorization runtime: phần đó nằm ở security MVC, AuthenticationAuthorizationIT, OrderListingIT và InventoryManagementIT. Description reason gồm restock/adjustment, shared409 không gợi ý rằng mọi endpoint đều deduplicate retry; status-history và reason tùy chọn có kiểm tra riêng. Căn cứ: [StockMovementResponse][movementresponse], [OpenAPI config][openapiconfig], [ApiDocumentationIT][apidocit].
 
-**Migration sạch:** [MigrationCompatibilityIT][compatit].cleanDatabaseAppliesAllMigrationsWithoutCreatingDemoAccountsOrBusinessData khởi tạo schema PostgreSQL riêng, áp dụng9 migration, validate Flyway, xác nhận bảy bảng nghiệp vụ không có seed, SQL active mặc định true và migrate lần nữa không có thay đổi. Đây là kiểm tra DDL thật, không dùng H2 hoặc repository mock. Căn cứ: [migrations V1][schema], [V9][statushistoryschema], [MigrationCompatibilityIT][compatit].
+**Migration sạch:** [MigrationCompatibilityIT][compatit].cleanDatabaseAppliesAllMigrationsWithoutCreatingDemoAccountsOrBusinessData khởi tạo schema PostgreSQL riêng, áp dụng10 migration, validate Flyway, xác nhận bảy bảng nghiệp vụ không có seed, SQL active mặc định true và migrate lần nữa không có thay đổi. Đây là kiểm tra DDL thật, không dùng H2 hoặc repository mock. Căn cứ: [migrations V1][schema], [V9][statushistoryschema], [MigrationCompatibilityIT][compatit].
 
-**Migration dữ liệu cũ:** [MigrationCompatibilityIT][compatit].upgradesEveryV1ThroughV8BaselineWithoutRewritingExistingBusinessData chạy8 case. Mỗi case migrate tới đúng V1/V2/.../V8, thêm Product/Order/Item hợp lệ; thêm journal nếu đã có V4, receipt nếu đã có V5, user/ownership từ V6; chụp các field rồi migrate V9 và so sánh lại. Không bịa lịch sử hoặc owner cho baseline cũ; receipt/owner đã có giữ nguyên, product cũ active và order_status_history rỗng vì không backfill. Migrate/validate lại không thay đổi. Đây là fixture đại diện, không phải cam kết mọi schema đã bị chỉnh tay đều nâng cấp được; Flyway checksum/schema drift vẫn có thể chặn startup. Căn cứ: [MigrationCompatibilityIT][compatit], [V6][securityschema], [V7][availabilityschema], [V9][statushistoryschema].
+**Migration dữ liệu cũ:** [MigrationCompatibilityIT][compatit].upgradesEveryV1ThroughV9BaselineWithoutRewritingExistingBusinessData chạy9 case. Mỗi case migrate tới đúng V1/V2/.../V9, thêm Product/Order/Item hợp lệ; thêm journal nếu đã có V4, receipt nếu đã có V5, user/ownership từ V6; chụp các field rồi migrate V10 và so sánh lại; baseline V9 còn giữ nguyên status event USER đã có. Không bịa lịch sử hoặc owner cho baseline cũ; receipt/owner đã có giữ nguyên, product cũ active; baseline trước V9 có order_status_history rỗng vì không backfill, baseline V9 giữ event cũ và thêm actor_type USER. Migrate/validate lại không thay đổi. Đây là fixture đại diện, không phải cam kết mọi schema đã bị chỉnh tay đều nâng cấp được; Flyway checksum/schema drift vẫn có thể chặn startup. Căn cứ: [MigrationCompatibilityIT][compatit], [V6][securityschema], [V7][availabilityschema], [V9][statushistoryschema].
 
-**Câu trả lời phỏng vấn:** “Em review theo hợp đồng, quyền và transaction thay vì chỉ chạy unit mock. OpenAPI hiện có20 operations và được kiểm tra DTO, role description, status qua HTTP. Migration test dùng PostgreSQL thật, kiểm tra cài mới và từng mốc V1–V8 lên V9 với dữ liệu đã tồn tại. Demo PowerShell chạy chính đơn có key qua retry rồi đến DELIVERED, sau đó kiểm tra listing, inactive và adjustment; không có password/token hardcode. Em vẫn phân biệt test local với GitHub Actions và không nhận mọi race đã được kiểm thử.” Căn cứ: [ApiDocumentationIT][apidocit], [MigrationCompatibilityIT][compatit], [demo][demoscript], [workflow][ci].
+**Câu trả lời phỏng vấn:** “Em review theo hợp đồng, quyền và transaction thay vì chỉ chạy unit mock. OpenAPI hiện có20 operations và được kiểm tra DTO, role description, status qua HTTP. Migration test dùng PostgreSQL thật, kiểm tra cài mới và từng mốc V1–V9 lên V10 với dữ liệu đã tồn tại. Demo PowerShell chạy chính đơn có key qua retry rồi đến DELIVERED, sau đó kiểm tra listing, inactive và adjustment; không có password/token hardcode. Em vẫn phân biệt test local với GitHub Actions và không nhận mọi race đã được kiểm thử.” Căn cứ: [ApiDocumentationIT][apidocit], [MigrationCompatibilityIT][compatit], [demo][demoscript], [workflow][ci].
 
 ### 8.16. Order Status History: actor, transaction và ownership
 
 **Nền tảng:** trạng thái hiện tại trả lời “đơn đang ở đâu”, lịch sử trả lời “đã đi qua những bước nào, ai làm và lúc nào”. Ví dụ CUSTOMER tạo đơn ghi null→CREATED; ADMIN xác nhận ghi CREATED→CONFIRMED với reason tùy chọn. Đây là dữ liệu khác StockMovement: xác nhận không trừ kho, nhưng vẫn có status event. Căn cứ: [OrderStatusHistory][statushistory], [OrderService][os], [StockMovement][movement].
 
-**Database:** V9 tạo order_status_history gồm FK order_id, previous_status nullable, new_status, changed_at, FK performed_by_id bắt buộc và reason nullable tối đa500. Hai FK RESTRICT giữ tham chiếu. CHECK chỉ chấp nhận null→CREATED và bốn transition hiện có; nhánh previous_status IS NOT NULL tránh việc SQL CHECK nhận UNKNOWN cho event null→CONFIRMED. Unique(order_id,new_status) phù hợp lifecycle không có vòng lặp; index(order_id,id) hỗ trợ phân trang theo recording order, index actor phục vụ FK. Không backfill lịch sử cũ vì không biết đúng actor/time. [V9][statushistoryschema], [OrderStatus][status].
+**Database:** V9 tạo order_status_history gồm FK order_id, previous_status nullable, new_status, changed_at, FK performed_by_id bắt buộc trong V9 và reason nullable tối đa500; V10 mở rộng SYSTEM actor như phần8.17. Hai FK RESTRICT giữ tham chiếu. CHECK chỉ chấp nhận null→CREATED và bốn transition hiện có; nhánh previous_status IS NOT NULL tránh việc SQL CHECK nhận UNKNOWN cho event null→CONFIRMED. Unique(order_id,new_status) phù hợp lifecycle không có vòng lặp; index(order_id,id) hỗ trợ phân trang theo recording order, index actor phục vụ FK. Không backfill lịch sử cũ vì không biết đúng actor/time. [V9][statushistoryschema], [OrderStatus][status].
 
 **Trace ghi:** create giữ khóa products tăng dần, tạo Order với owner từ principal, save Order rồi save event CREATED; stock movements và receipt nếu có vẫn cùng transaction. Transition khóa Order trước, giữ previousStatus, gọi domain method kiểm tra rule rồi save history với actor CurrentUser; cancel vẫn hoàn stock/journal trước khi lưu event trong cùng transaction. Không dùng REQUIRES_NEW, async hoặc listener sau commit: event thất bại phải rollback cả thao tác chính. Overload service có/không reason đều có write @Transactional và ADMIN authorization; self-call từ overload cũ chạy trong transaction đã được proxy mở ở method ngoài. [OrderService][os], [IdempotentOrderService][idemservice].
 
@@ -1437,7 +1437,46 @@ Unit/Mockito kiểm tra nhánh và snapshot, không chứng minh commit/rollback
 | OrderStatusHistoryIT.databaseConstraintsRejectInvalidTransitionsActorsAndDuplicates | CHECK null/sign transition, FK/NOT NULL, reason/unique và bảo vệ Order reference. |
 | ApiDocumentationIT.statusHistoryDocumentsReadOnlyOwnershipActorsAndOptionalTransitionReason | GET read-only, page/schema/security/error và optional reason body được document. |
 
-Các assertions trong OrderIdempotencyIT.assertCommitted/assertRolledBack cũng kiểm tra history sau concurrent claim/rollback/retry; chúng dùng PostgreSQL thật. MigrationCompatibilityIT kiểm tra cả V8→V9 không sinh event lịch sử giả. [OrderIdempotencyIT][idemit], [MigrationCompatibilityIT][compatit].
+Các assertions trong OrderIdempotencyIT.assertCommitted/assertRolledBack cũng kiểm tra history sau concurrent claim/rollback/retry; chúng dùng PostgreSQL thật. MigrationCompatibilityIT kiểm tra cả V8/V9→V10 không sinh event giả và giữ nguyên event USER cũ. [OrderIdempotencyIT][idemit], [MigrationCompatibilityIT][compatit].
+
+### 8.17. Automatic Order Expiration: Clock, scheduler và transaction độc lập
+
+**Nền tảng:** khi tạo đơn, project trừ stock ngay ở CREATED. Ví dụ kho có 10 chiếc, đặt 2 còn 8; nếu chưa được xác nhận sau thời hạn cấu hình thì hủy đơn và hoàn 2 chiếc. Vì CREATED vốn đã có nhánh CANCELLED nên dùng lại lifecycle này, không thêm trạng thái EXPIRED và không tự hủy CONFIRMED/SHIPPED/DELIVERED. [OrderService][os], [OrderStatus][status], [OrderExpirationWorker][expirationworker].
+
+**Luồng cụ thể:** Spring gọi `OrderExpirationScheduler.run()` theo fixed delay; `OrderExpirationService.expireOrders()` lấy một `Clock.instant() - ttl` cố định cho lượt quét. Repository chỉ SELECT id/createdAt của CREATED trước hoặc đúng cutoff, sort createdAt ASC/id ASC và giới hạn mỗi batch. Batch sau dùng keyset theo cặp cuối, không dùng offset trên tập đang bị xóa khỏi kết quả do đổi trạng thái. Vì vậy đơn lỗi vẫn được thử ở lượt sau nhưng không chặn các đơn sau nó trong lượt này. Bộ nhớ giữ tối đa một batch, không phải toàn bộ Order/OrderItem. [scheduler][expirationscheduler], [sweep][expirationservice], [repository][or], [projection][expirationcandidate].
+
+**Transaction:** sweep có `NEVER` để không giữ transaction/khóa suốt cả lượt. Mỗi lần gọi sang bean worker qua Spring proxy dùng `REQUIRES_NEW`, mở transaction riêng. Worker lấy PESSIMISTIC_WRITE trên Order, đọc lại status và createdAt bên trong transaction; không còn đủ điều kiện thì trả false và không ghi gì. Worker và ADMIN cancel cùng dùng `OrderCancellation.restoreStockAndCancel()`, yêu cầu `MANDATORY`: Order đã được caller khóa, Product được khóa ID tăng dần, kiểm tra toàn bộ overflow, hoàn kho và ghi ORDER_CANCELLATION rồi đổi trạng thái. Worker ghi status history trước khi transaction commit. Lỗi INSERT/UPDATE nào cũng rollback cả stock, state và hai history; exception đi qua worker proxy rồi sweep mới catch/log/tiếp tục. Không có self-invocation để giả tạo transaction mới. [worker][expirationworker], [shared cancellation][ordercancellation], [OrderService][os], [OrderExpirationIT][expirationit].
+
+**Race condition và idempotency:** nếu confirm giữ khóa trước rồi commit thì expiration đọc CONFIRMED và bỏ qua; nếu expiration commit trước thì confirm trả409 vì CANCELLED không thể CONFIRMED. Cancel thủ công và hai scheduler cũng serialize trên cùng Order: chỉ bên đầu được hoàn kho; bên sau kiểm tra thấy CANCELLED và không ghi movement/event lần hai. Khóa Order rồi Product tăng dần giữ cùng thứ tự với cancellation cũ. Không giả định JVM mutex bảo vệ nhiều instance; đây là khóa PostgreSQL. Retry POST có key vẫn trả receipt CREATED ban đầu, dù GET hiện là CANCELLED, không tạo đơn hoặc giữ stock mới. Đây không phải cam kết exactly-once trong mọi sự cố. [worker][expirationworker], [OrderService][os], [OrderIdempotencyIT][idemit], [OrderExpirationIT][expirationit].
+
+**Tác nhân hệ thống:** scheduler không có JWT/principal người dùng và không giả mạo ADMIN. V10 thêm `actor_type` USER/SYSTEM, giữ các event cũ là USER, cho phép performed_by_id null chỉ với SYSTEM CREATED→CANCELLED có reason. Factory `OrderStatusHistory.expired()` ghi reason cố định và timestamp từ Clock. Response thêm actorType, performedById nullable cho SYSTEM; USER vẫn bắt buộc user FK và lấy từ principal như trước. API đọc history vẫn kiểm tra ownership/role cũ, không mở endpoint mutation mới. Không seed system account/password và không backfill actor/time không biết. [V10][expirationschema], [OrderStatusHistory][statushistory], [response][statushistoryresponse], [SecurityConfig][securityconfig].
+
+**Thời gian và cấu hình:** Clock.systemUTC là bean thật, test thay Clock cố định để kiểm tra trước/đúng/sau mốc 30 phút. TTL mặc định30m, batch100, poll/initial delay60s; cấu hình giới hạn TTL1s..365d, batch1..500, poll1s..1d, initial delay0..1d. Có thể tắt scheduler khi nâng cấp để review các đơn CREATED cũ; bật lên sẽ áp dụng TTL cả legacy orders. Đây là soft deadline: confirm vẫn có thể thắng trước khi task khóa Order, dù thời hạn đã qua. Downtime/backlog/clock lệch ảnh hưởng thời điểm xử lý thực tế; không có SLA cứng hoặc distributed task leader. [properties][expirationproperties], [configuration][expirationconfig], [README](README.md#automatic-expiration-of-unconfirmed-orders).
+
+**Giới hạn và lỗi cần nói rõ:** tăng kho tới Integer.MAX_VALUE sau lúc đặt có thể làm hoàn kho overflow. Task rollback đơn đó, log và retry lượt sau; cần operator sửa kho, không được bỏ stock hoặc đánh dấu đã hủy khi chưa hoàn. Mỗi lượt quét toàn bộ tập đủ điều kiện qua các page hữu hạn, nên backlog lớn/các lock timeout có thể làm lượt quét lâu. V10 thêm partial index `(created_at,id) WHERE status='CREATED'`; integration test dùng projection thật và EXPLAIN trên20.000 rows, không suy diễn thành throughput production. [Product][product], [sweep][expirationservice], [V10][expirationschema], [OrderExpirationIT][expirationit].
+
+**Câu trả lời 30–60 giây:** “Đơn CREATED của em đã giữ kho bằng cách trừ stock, nên em dùng lại nhánh cancellation để tự hủy sau30 phút. Scheduler đọc candidate theo batch và keyset; mỗi đơn đi qua bean transaction riêng, khóa Order rồi kiểm tra lại trạng thái. Nếu confirm đã thắng thì task bỏ qua; nếu task thắng thì confirm bị409. Stock, movement và SYSTEM status history cùng commit hoặc rollback, nên chạy lặp không hoàn kho hai lần. Em dùng Clock cố định và PostgreSQL integration tests để kiểm tra deadline, SQL rollback và chờ row lock thực; em không gọi đây là hard deadline hay exactly-once cho mọi tình huống.” [worker][expirationworker], [OrderExpirationIT][expirationit].
+
+#### Các test cho automatic expiration
+
+| Method | Điều thực sự kiểm tra |
+| --- | --- |
+| `lockedStateAndExactCutoffDecideEligibility` | Unit mock: status và trước/đúng/sau cutoff; SYSTEM actor/time; không chứng minh SQL transaction. |
+| `missingCandidateIsSafelySkipped` | Unit: candidate không tồn tại không ghi gì. |
+| `sweepUsesFixedCutoffAndAdvancesKeysetPastFailureWithoutOffsetSkipping` | Unit: cùng cutoff, batch size2, qua đơn lỗi và đơn đã đổi state; không dùng offset tăng dần. |
+| `schedulingCanBeDisabledAndDefaultsBindWithoutExternalInfrastructure` | Spring context nhẹ: bind default30m, đăng ký đúng một @Scheduled task khi bật/không có khi tắt, gọi đúng sweep bean. |
+| `rejectsUnsafeExpirationConfiguration` | Unit: TTL/batch/interval/delay vượt giới hạn bị chặn. |
+| `systemFactoryCannotDescribeAnotherLifecycleEventOrOmitItsTime` | Unit: factory SYSTEM chỉ dùng cho cancellation, bắt buộc timestamp và map nullable actor. |
+| `exactDeadlineExpiresButNewerAndConfirmedOrdersDoNotAndBackgroundNeedsNoPrincipal` | PostgreSQL: deadline đúng microsecond, skip CONFIRMED, commit thực, HTTP history trả SYSTEM/null user; task chạy khi SecurityContext rỗng. |
+| `repeatedSweepsAndIdempotentReplayNeverRestoreStockOrCreateEventsTwice` | PostgreSQL: nhiều lượt và worker retry không thêm ghi; replay receipt vẫn snapshot ban đầu; stock/history giữ nguyên. |
+| `keysetProcessesEveryBatchAndContinuesPastOverflowThenRetriesItAfterStockIsCorrected` | PostgreSQL: qua nhiều batch có cùng createdAt, một đơn overflow không cản năm đơn khác; chỉnh kho rồi retry thành công. |
+| `legacyUnownedAndInactiveMultiProductOrderCanStillExpire` | PostgreSQL: đơn legacy NULL owner và Product inactive vẫn hoàn đầy đủ nhiều sản phẩm; giữ availability. |
+| `failureAtEachWriteRollsBackStockStatusAndBothHistoriesAndAllowsRetry` | PostgreSQL: trigger gây lỗi journal INSERT/history INSERT/product UPDATE/order UPDATE; so sánh DB sau rollback, bỏ trigger và retry. Đây mới là bằng chứng transaction. |
+| `concurrentConfirmationCancellationAndSchedulersSerializeOnTheOrderLock` | PostgreSQL: bảy lịch cạnh tranh confirm/expire/manual cancel/hai worker/hai sweep; quan sát pg_stat_activity chờ Lock, rồi mở latch cho bên đầu commit; kiểm tra chỉ một cancellation/movement và actor đúng. Không dùng Thread.sleep để làm hết hạn đơn. |
+| `candidateQueryUsesScalarProjectionAndPartialIndexOnRepresentativeData` | PostgreSQL/JPA: hai SELECT batch, zero entity/collection loads, EXPLAIN index trên dữ liệu mẫu20.000 rows; lưu plan local trong target. |
+| `databaseRestrictsSystemAttributionToCancellationWithoutAUser` | PostgreSQL CHECK: chặn SYSTEM có user, USER thiếu user, SYSTEM confirm/creation/thiếu reason và actor_type lạ. |
+
+Căn cứ: [OrderExpirationTest][expirationtest], [OrderExpirationIT][expirationit]. Test unit mock không chứng minh rollback/concurrency; test cạnh tranh dùng latch chỉ để giữ/mở transaction, Clock quyết định thời gian nghiệp vụ. MigrationCompatibilityIT nay có thêm baseline V9, kiểm tra V10 giữ nguyên event USER đã có và không seed account. [MigrationCompatibilityIT][compatit].
 
 ## Bản đồ source để mở nhanh khi luyện nói
 
@@ -1563,6 +1602,16 @@ Các assertions trong OrderIdempotencyIT.assertCommitted/assertRolledBack cũng 
 [statushistoryresponse]: src/main/java/com/example/ordermanagement/order/OrderStatusHistoryResponse.java
 [statuschangerequest]: src/main/java/com/example/ordermanagement/order/OrderStatusChangeRequest.java
 [statushistoryschema]: src/main/resources/db/migration/V9__order_status_history.sql
+[expirationworker]: src/main/java/com/example/ordermanagement/order/OrderExpirationWorker.java
+[expirationservice]: src/main/java/com/example/ordermanagement/order/OrderExpirationService.java
+[expirationscheduler]: src/main/java/com/example/ordermanagement/order/OrderExpirationScheduler.java
+[expirationcandidate]: src/main/java/com/example/ordermanagement/order/OrderExpirationCandidate.java
+[expirationproperties]: src/main/java/com/example/ordermanagement/order/OrderExpirationProperties.java
+[expirationconfig]: src/main/java/com/example/ordermanagement/order/OrderExpirationConfiguration.java
+[ordercancellation]: src/main/java/com/example/ordermanagement/order/OrderCancellation.java
+[expirationschema]: src/main/resources/db/migration/V10__automatic_order_expiration.sql
+[expirationtest]: src/test/java/com/example/ordermanagement/order/OrderExpirationTest.java
+[expirationit]: src/test/java/com/example/ordermanagement/integration/OrderExpirationIT.java
 [statushistoryunit]: src/test/java/com/example/ordermanagement/order/OrderStatusHistoryTest.java
 [statushistoryweb]: src/test/java/com/example/ordermanagement/web/OrderStatusHistoryControllerTest.java
 [statushistoryit]: src/test/java/com/example/ordermanagement/integration/OrderStatusHistoryIT.java

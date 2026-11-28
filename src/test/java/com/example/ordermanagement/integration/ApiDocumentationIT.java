@@ -327,12 +327,15 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
         assertThat(parameter(history, "size").at("/schema/maximum").asInt()).isEqualTo(100);
         assertThat(parameter(history, "page").at("/schema/default").asInt()).isZero();
         JsonNode event = spec.at("/components/schemas/OrderStatusHistoryResponse/properties");
-        assertThat(event.size()).isEqualTo(7);
-        for (String field : List.of("orderId", "previousStatus", "newStatus", "changedAt", "performedById", "reason")) {
+        assertThat(event.size()).isEqualTo(8);
+        for (String field : List.of("orderId", "previousStatus", "newStatus", "changedAt", "performedById", "reason", "actorType")) {
             assertThat(event.has(field)).as(field).isTrue();
         }
         assertThat(event.has("email")).isFalse();
         assertThat(event.has("passwordHash")).isFalse();
+        assertThat(event.path("performedById").path("nullable").asBoolean()).isTrue();
+        assertThat(event.path("actorType").path("enum").toString()).contains("USER", "SYSTEM");
+        assertThat(history.path("description").asText()).contains("SYSTEM", "expiration");
         assertThat(spec.at("/components/schemas/OrderStatusChangeRequest/properties").size()).isEqualTo(1);
         assertThat(spec.at("/components/schemas/OrderStatusChangeRequest/properties/reason/maxLength").asInt()).isEqualTo(500);
         for (String action : List.of("confirm", "ship", "deliver", "cancel")) {

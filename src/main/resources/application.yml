@@ -56,6 +56,12 @@ server:
     include-message: never
     include-stacktrace: never
 app:
+  order-expiration:
+    enabled: ${ORDER_EXPIRATION_ENABLED:true}
+    ttl: ${ORDER_EXPIRATION_TTL:30m}
+    batch-size: ${ORDER_EXPIRATION_BATCH_SIZE:100}
+    poll-interval: ${ORDER_EXPIRATION_POLL_INTERVAL:60s}
+    initial-delay: ${ORDER_EXPIRATION_INITIAL_DELAY:60s}
   jwt:
     secret-base64: ${JWT_SECRET_BASE64}
     issuer: order-management-api

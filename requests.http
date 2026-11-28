@@ -695,3 +695,38 @@ Content-Type: application/json
 ### 116. History Has No DELETE Endpoint -> 405 for ADMIN; events remain
 DELETE {{baseUrl}}/api/orders/{{createHistoryOrder.response.body.$.id}}/status-history
 Authorization: Bearer {{adminToken}}
+
+### 117. Create an Unconfirmed Order for Automatic Expiration -> 201
+# Local-only: restart API with ORDER_EXPIRATION_TTL=20s, POLL_INTERVAL=5s, INITIAL_DELAY=5s
+# (full variable names: ORDER_EXPIRATION_POLL_INTERVAL and ORDER_EXPIRATION_INITIAL_DELAY).
+# Leave this order unconfirmed. Normal default TTL is 30m. Change key for another intended purchase.
+# @name createExpiringOrder
+POST {{baseUrl}}/api/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+Idempotency-Key: expiry-demo-{{keyboardId}}
+
+{"items":[{"productId":{{keyboardId}},"quantity":1}]}
+
+### 118. Inspect Current Order After Deadline + Scheduler Sweep -> 200, CANCELLED
+# Before a sweep has processed it, CREATED is valid. Confirmation can win the row lock before expiration.
+GET {{baseUrl}}/api/orders/{{createExpiringOrder.response.body.$.id}}
+Authorization: Bearer {{customerToken}}
+
+### 119. Inspect SYSTEM Cancellation Event -> 200; performedById=null, reason explains expiration
+GET {{baseUrl}}/api/orders/{{createExpiringOrder.response.body.$.id}}/status-history?page=0&size=20
+Authorization: Bearer {{customerToken}}
+
+### 120. Inspect Exactly One ORDER_CANCELLATION Movement for the Expired Order -> 200
+# Repeat reads freely; wait for later sweeps and verify no second restoration appears.
+GET {{baseUrl}}/api/products/{{keyboardId}}/stock-movements?page=0&size=20&sort=createdAt,desc
+Authorization: Bearer {{adminToken}}
+
+### 121. Retry Original Creation Key After Expiration -> 200, Original CREATED Snapshot
+# No new order/stock deduction/history. GET in 118 still shows current CANCELLED.
+POST {{baseUrl}}/api/orders
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+Idempotency-Key: expiry-demo-{{keyboardId}}
+
+{"items":[{"productId":{{keyboardId}},"quantity":1}]}

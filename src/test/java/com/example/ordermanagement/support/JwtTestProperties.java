@@ -8,5 +8,7 @@ public abstract class JwtTestProperties {
     static void jwtProperties(DynamicPropertyRegistry registry) {
         registry.add("app.jwt.secret-base64", TestSecurity::secret);
         registry.add("app.bootstrap-admin.enabled", () -> false);
+        // Business tests invoke expiration explicitly with a fixed Clock, never a wall-clock timer.
+        registry.add("app.order-expiration.enabled", () -> false);
     }
 }

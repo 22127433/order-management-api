@@ -51,7 +51,8 @@ class OrderStatusHistoryControllerTest {
     @ValueSource(strings = {"CUSTOMER", "ADMIN"})
     void bothRolesCanRequestHistoryWithExistingPageShape(String role) throws Exception {
         var event = new OrderStatusHistoryResponse(1L, 10L, null, OrderStatus.CREATED,
-                Instant.parse("2026-11-28T10:00:00Z"), 2L, null);
+                Instant.parse("2026-11-28T10:00:00Z"), 2L, null,
+                com.example.ordermanagement.order.OrderStatusActorType.USER);
         when(orders.statusHistory(10L, new OrderStatusHistoryQuery(0, 20)))
                 .thenReturn(new PageResponse<>(List.of(event), 0, 20, 1, 1, true));
         mvc.perform(get("/api/orders/10/status-history").with(user("2").roles(role)))

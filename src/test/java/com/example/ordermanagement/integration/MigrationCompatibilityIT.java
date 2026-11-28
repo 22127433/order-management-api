@@ -32,9 +32,9 @@ class MigrationCompatibilityIT {
         String schema = "fresh_install";
         try {
             Flyway flyway = flyway(schema, null);
-            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(9);
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(10);
             flyway.validate();
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("9");
+            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("10");
             for (String table : List.of("app_users", "products", "customer_orders", "order_items", "stock_movements", "order_idempotency", "order_status_history")) {
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM " + schema + "." + table, Long.class)).as(table).isZero();
             }
@@ -45,8 +45,8 @@ class MigrationCompatibilityIT {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8})
-    void upgradesEveryV1ThroughV8BaselineWithoutRewritingExistingBusinessData(int baseline) {
+    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9})
+    void upgradesEveryV1ThroughV9BaselineWithoutRewritingExistingBusinessData(int baseline) {
         String schema = "upgrade_v" + baseline;
         try {
             assertThat(flyway(schema, Integer.toString(baseline)).migrate().migrationsExecuted).isEqualTo(baseline);
@@ -62,6 +62,10 @@ class MigrationCompatibilityIT {
                         "migration-customer@example.com", TestSecurity.PASSWORD_HASH);
                 jdbc.execute("UPDATE " + schema + ".customer_orders SET user_id=1");
             }
+            if (baseline >= 9) {
+                jdbc.execute("INSERT INTO " + schema + ".order_status_history(order_id,new_status,changed_at,performed_by_id) "
+                        + "VALUES (1,'CREATED','2026-01-01T00:00:00Z',1)");
+            }
             if (baseline >= 5) {
                 jdbc.update("INSERT INTO " + schema + ".order_idempotency(idempotency_key,request_payload,order_id,response_body"
                                 + (baseline >= 6 ? ",user_id" : "") + ") VALUES ('legacy-key','v1|1:3;',1,?" + (baseline >= 6 ? ",1" : "") + ")",
@@ -73,11 +77,13 @@ class MigrationCompatibilityIT {
             var journalBefore = baseline >= 4 ? jdbc.queryForList("SELECT * FROM " + schema + ".stock_movements ORDER BY id") : List.of();
             var receiptsBefore = baseline >= 5 ? jdbc.queryForList("SELECT idempotency_key,request_payload,order_id,response_body,created_at FROM " + schema + ".order_idempotency") : List.of();
             var usersBefore = baseline >= 6 ? jdbc.queryForList("SELECT * FROM " + schema + ".app_users") : List.of();
+            String historyColumns = "id,order_id,previous_status,new_status,changed_at,performed_by_id,reason";
+            var historyBefore = baseline >= 9 ? jdbc.queryForList("SELECT " + historyColumns + " FROM " + schema + ".order_status_history") : List.of();
 
             Flyway upgrade = flyway(schema, null);
-            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(9 - baseline);
+            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(10 - baseline);
             upgrade.validate();
-            assertThat(upgrade.info().current().getVersion().getVersion()).isEqualTo("9");
+            assertThat(upgrade.info().current().getVersion().getVersion()).isEqualTo("10");
             assertThat(jdbc.queryForList("SELECT id,name,description,price,stock_quantity FROM " + schema + ".products")).isEqualTo(productBefore);
             assertThat(jdbc.queryForList("SELECT id,status,total_amount,created_at FROM " + schema + ".customer_orders")).isEqualTo(orderBefore);
             assertThat(jdbc.queryForList("SELECT * FROM " + schema + ".order_items")).isEqualTo(itemsBefore);
@@ -86,7 +92,11 @@ class MigrationCompatibilityIT {
             assertThat(jdbc.queryForList("SELECT * FROM " + schema + ".app_users")).isEqualTo(usersBefore);
             assertThat(jdbc.queryForObject("SELECT active FROM " + schema + ".products", Boolean.class)).isTrue();
             assertThat(jdbc.queryForObject("SELECT user_id FROM " + schema + ".customer_orders", Long.class)).isEqualTo(baseline >= 6 ? 1L : null);
-            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + schema + ".order_status_history", Long.class)).isZero();
+            assertThat(jdbc.queryForList("SELECT " + historyColumns + " FROM " + schema + ".order_status_history")).isEqualTo(historyBefore);
+            if (baseline >= 9) {
+                assertThat(jdbc.queryForObject("SELECT actor_type FROM " + schema + ".order_status_history", String.class)).isEqualTo("USER");
+            }
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM pg_indexes WHERE schemaname=? AND indexname='idx_orders_expiration'", Long.class, schema)).isEqualTo(1);
             if (baseline >= 5) {
                 assertThat(jdbc.queryForObject("SELECT user_id FROM " + schema + ".order_idempotency", Long.class)).isEqualTo(baseline >= 6 ? 1L : null);
             }

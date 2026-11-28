@@ -1,12 +1,12 @@
 # Order Management API
 
-A Java 21 / Spring Boot monolith demonstrating product search, transactional inventory, order lifecycle management, persistent idempotency, and user-based access control. It is a portfolio project for a Fresher Java Backend role.
+A Java 21 / Spring Boot monolith demonstrating product search, transactional inventory, order lifecycle management, automatic expiration, persistent idempotency, and user-based access control. It is a portfolio project for a Fresher Java Backend role.
 
 [Overview](#project-overview) | [Stack](#tech-stack) | [Features](#features) | [Architecture](#architecture) | [Database](#database-schema-and-relationships) | [Endpoints](#api-endpoints) | [Run](#how-to-run) | [Examples](#example-requests--responses) | [Tests](#testing) | [Decisions](#design-decisions)
 
 ## Project Overview
 
-Customers register, log in, browse products, and create/read their own orders. Administrators manage the catalog and inventory, inspect any order, and cancel or advance orders through fulfillment. Administrators may also create orders owned by themselves. Customer cancellation is not exposed: cancellation and all lifecycle actions require ADMIN.
+Customers register, log in, browse products, and create/read their own orders. Administrators manage the catalog and inventory, inspect any order, and cancel or advance orders through fulfillment. Administrators may also create orders owned by themselves. Customer cancellation is not exposed: HTTP cancellation and all lifecycle actions require ADMIN. An internal scheduler cancels unconfirmed orders after their configured lifetime.
 
 Prices are read from the database and snapshotted when ordering. Order/items, stock changes, inventory movements, and any idempotency receipt commit or roll back together. The project remains one Spring Boot application and one PostgreSQL database. There is no frontend application, payment/carrier integration, microservice, Redis, Kafka, refresh-token flow, or user/role administration API.
 
@@ -17,8 +17,9 @@ Prices are read from the database and snapshotted when ordering. Order/items, st
 | Area | Rule |
 | --- | --- |
 | Identity | Registration always creates CUSTOMER. Order owner comes from the authenticated principal, never a request userId. |
-| Lifecycle | CREATED -> CONFIRMED -> SHIPPED -> DELIVERED, or CREATED -> CANCELLED. Only ADMIN performs transitions; repeated/invalid transitions return 409. |
-| Status history | Creation and successful transitions record old/new status, timestamp, authenticated actor and optional reason in the order transaction. Only the owner or ADMIN can read events. |
+| Lifecycle | CREATED -> CONFIRMED -> SHIPPED -> DELIVERED, or CREATED -> CANCELLED. HTTP transitions require ADMIN; the scheduler also cancels expired CREATED orders. Repeated/invalid HTTP transitions return 409. |
+| Status history | Creation and successful transitions record old/new status, timestamp, USER actor or SYSTEM attribution, and optional reason in the order transaction. Only the owner or ADMIN can read events. |
+| Expiration | Unconfirmed CREATED orders expire after 30 minutes by default. Scheduled cancellation restores stock once and records both histories atomically; fulfillment orders are never auto-cancelled. |
 | Inventory | Creation deducts stock once. Only a successful cancellation from CREATED restores it. Fulfillment never deducts again. Stock and movements share a transaction. |
 | Pricing | Prices come from locked products and use BigDecimal. Existing order unit prices, subtotals and totals remain snapshots. |
 | Availability | Inactive products are hidden from public reads and rejected after locking during new purchases. Existing orders/history remain accessible under their usual permissions. |
@@ -32,7 +33,7 @@ Prices are read from the database and snapshotted when ordering. Order/items, st
 | Language / build | Java 21, Maven 3.9.11 via Maven Wrapper |
 | Application | Spring Boot 3.5.16, Spring Web / MVC |
 | Persistence | Spring Data JPA, Hibernate, Spring JDBC for key arbitration |
-| Database / migrations | PostgreSQL 17, Flyway V1-V9 |
+| Database / migrations | PostgreSQL 17, Flyway V1-V10 |
 | Authentication | Spring Security 6.5.11, OAuth2 Resource Server / JOSE, Nimbus JWT |
 | Password storage | Spring BCryptPasswordEncoder, cost 12 |
 | Validation | Jakarta Validation and service guards |
@@ -49,8 +50,9 @@ Spring Boot manages security/Nimbus dependency versions in [pom.xml](pom.xml). s
 - Active-only public catalog, ADMIN availability changes, and a protected ADMIN catalog for inactive products; stock and history are retained.
 - Multi-product ordering, BigDecimal totals, original price snapshots, and stock checks under ascending product-ID write locks.
 - CREATED -> CONFIRMED -> SHIPPED -> DELIVERED, or CREATED -> CANCELLED; repeated/invalid transitions return 409.
-- Read-only, ownership-scoped order status history with authenticated actors, optional lifecycle reasons and database pagination; changes and history commit/roll back together.
+- Read-only, ownership-scoped order status history with USER/SYSTEM actors, optional lifecycle reasons and database pagination; changes and history commit/roll back together.
 - Deduct stock at creation only; cancel restores stock once. Fulfillment does not deduct stock again.
+- Configurable automatic expiration of unconfirmed orders using Spring Scheduling, bounded database batches, per-order transactions and deterministic Clock-based tests.
 - Manual restock, signed stock adjustments, and paginated inventory history with opening/order/manual movements.
 - Optional persistent Idempotency-Key scoped to the authenticated user, including concurrent retries and rollback recovery.
 - CUSTOMER registration, BCrypt password hashes, short-lived JWT login, role authorization, and database ownership checks.
@@ -65,6 +67,9 @@ flowchart LR
     Controller --> Service[Service: authorization and transaction]
     Service --> Repository[Repository: JPA or JDBC]
     Repository --> DB[(PostgreSQL)]
+    Scheduler[Spring Scheduling] --> Expiration[Expiration sweep: scalar batches]
+    Expiration --> Worker[Worker: one transaction per order]
+    Worker --> Repository
 ```
 
 Controllers define HTTP contracts. Services enforce method permissions and order ownership as well as business rules. Repositories execute SQL filtering/pagination and pessimistic locks. Constructor injection is used throughout; Lombok is not used. Entities and password hashes are never returned directly. `open-in-view=false` keeps lazy access inside service transactions.
@@ -85,7 +90,7 @@ erDiagram
     app_users o|--o{ order_idempotency : key_scope
     customer_orders ||--o| order_idempotency : creation_receipt
     customer_orders ||--o{ order_status_history : status_events
-    app_users ||--o{ order_status_history : performed_by
+    app_users o|--o{ order_status_history : performed_by_USER
 ```
 
 | Table | Key fields and constraints |
@@ -96,7 +101,7 @@ erDiagram
 | `order_items` | Order/product FKs, positive quantity, price/subtotal snapshots; unique (order_id, product_id) |
 | `stock_movements` | Signed delta, stock before/after, type, optional order/reason, timestamp; balance/type CHECKs |
 | `order_idempotency` | Surrogate ID, user FK, client key, canonical payload, order FK, JSON response snapshot, timestamp |
-| `order_status_history` | Order/actor FKs, nullable previous status, new status, changed_at, optional reason; transition CHECK and unique (order_id, new_status) |
+| `order_status_history` | Order FK, nullable USER actor FK, actor_type USER/SYSTEM, previous/new status, changed_at, optional reason; transition/actor CHECKs and unique (order_id, new_status) |
 
 Migration [V6](src/main/resources/db/migration/V6__users_order_ownership_and_scoped_idempotency.sql) adds users and ownership without changing old prices, statuses, stock, or journal entries. Existing orders retain `user_id = NULL` and are ADMIN-only; no owner or account is invented. New orders require an owner in the entity factory/service. The column remains nullable to preserve legacy data and allow legacy lifecycle updates; direct SQL is outside application authorization.
 
@@ -107,6 +112,8 @@ Migration [V7](src/main/resources/db/migration/V7__product_availability.sql) add
 Migration [V8](src/main/resources/db/migration/V8__manual_stock_adjustments.sql) extends only `ck_stock_movement_type` to accept MANUAL_ADJUSTMENT. V1-V7 and existing journal rows remain unchanged. The existing balance CHECK uses BIGINT arithmetic; nonnegative stock CHECKs, INTEGER storage bounds, foreign keys and history indexes remain in force. No new index is needed: adjustments use the existing product primary-key lock and product/time history index.
 
 Migration [V9](src/main/resources/db/migration/V9__order_status_history.sql) adds status history without changing V1-V8 or backfilling old events. Order and actor foreign keys use RESTRICT. A CHECK accepts only null -> CREATED and the existing four lifecycle transitions; optional reason is nonblank and at most 500 characters. Unique (order_id, new_status) matches the existing acyclic lifecycle. The (order_id, id) index supports event pagination; an actor index supports foreign-key checks. The database validates individual rows, while the locked service enforces the actual transition sequence.
+
+Migration [V10](src/main/resources/db/migration/V10__automatic_order_expiration.sql) preserves V1-V9 and existing events. Existing actors remain USER; a SYSTEM expiration event has no user FK and must describe CREATED -> CANCELLED with a reason. No system/admin account or old event is manufactured. A partial `(created_at, id) WHERE status='CREATED'` index supports the expiration cutoff and ordered scalar batches. [OrderExpirationIT](src/test/java/com/example/ordermanagement/integration/OrderExpirationIT.java) checks the actual candidate projection and a PostgreSQL EXPLAIN on 20,000 representative rows; the local plan is written to `target/order-expiration-explain.txt`. This is query-plan evidence, not a throughput benchmark.
 
 User ownership, receipt-order and movement-reference foreign keys use RESTRICT. Order items use ON DELETE CASCADE for their parent order; there is no order-deletion API, and journal/receipt references protect recorded orders. A user_id index supports order FK checks; the scoped key index also covers receipt user FK lookups. Stock history uses `(product_id, created_at DESC, id DESC)`. The price/ID index supports selective price pages. No plain name index is claimed to accelerate `%keyword%`; pg_trgm is not installed. See [ProductSearchIT](src/test/java/com/example/ordermanagement/integration/ProductSearchIT.java) for generated SQL and measured query plans, not a throughput benchmark.
 
@@ -218,7 +225,7 @@ Events are ordered by **id ASC**, the recording order for that order, independen
 Illustrative response after creation and confirmation:
 
 ```json
-{"content":[{"id":1,"orderId":10,"previousStatus":null,"newStatus":"CREATED","changedAt":"2026-11-28T10:00:00Z","performedById":2,"reason":null},{"id":2,"orderId":10,"previousStatus":"CREATED","newStatus":"CONFIRMED","changedAt":"2026-11-28T10:01:00Z","performedById":1,"reason":"Payment verified"}],"page":0,"size":20,"totalElements":2,"totalPages":1,"last":true}
+{"content":[{"id":1,"orderId":10,"previousStatus":null,"newStatus":"CREATED","changedAt":"2026-11-28T10:00:00Z","performedById":2,"reason":null,"actorType":"USER"},{"id":2,"orderId":10,"previousStatus":"CREATED","newStatus":"CONFIRMED","changedAt":"2026-11-28T10:01:00Z","performedById":1,"reason":"Payment verified","actorType":"USER"}],"page":0,"size":20,"totalElements":2,"totalPages":1,"last":true}
 ```
 
 Creation records null -> CREATED with the order's creation timestamp and the creator as actor; its reason is null. Idempotent retries replay the existing receipt and add no event. The creation payload/canonical idempotency format and detailed OrderResponse remain unchanged.
@@ -233,11 +240,37 @@ Content-Type: application/json
 {"reason":"Payment verified"}
 ```
 
-The same body contract applies to `/ship`, `/deliver` and `/cancel`; the endpoint determines the target status. Omit the body, send `{}`, or send `{"reason":null}` for no reason. A supplied reason is trimmed, must be nonblank and at most 500 characters; blank/overlong values and unknown fields such as performedById/status return 400. The actor always comes from the authenticated principal. Existing bodyless requests keep working and lifecycle/stock rules are unchanged.
+The same body contract applies to `/ship`, `/deliver` and `/cancel`; the endpoint determines the target status. Omit the body, send `{}`, or send `{"reason":null}` for no reason. A supplied reason is trimmed, must be nonblank and at most 500 characters; blank/overlong values and unknown fields such as performedById/status return 400. For these HTTP actions, the actor always comes from the authenticated principal. Existing bodyless requests keep working and lifecycle/stock rules are unchanged.
 
 OrderService writes each event directly in the existing transaction, after the successful domain operation. Creation includes order/items, stock, stock movements, status history and any idempotency receipt. Cancellation includes state, restored stock, cancellation movements and status history. Confirm/ship/deliver include state and status history without further stock deductions. Failed/repeated transitions write no event; a history INSERT failure rolls back the order/stock, and a failed order/stock UPDATE rolls back any earlier history INSERT. Existing order-row locks serialize concurrent transitions; product locks remain ascending ID during inventory changes. The service overloads with/without reason both retain write transactions and ADMIN method authorization.
 
 There are no POST/PUT/PATCH/DELETE history endpoints. The entity uses the same Hibernate @Immutable/updatable=false pattern as stock movements; this is application-level history protection, not a tamper-proof log against privileged SQL operators. V9 does not invent old actors/timestamps: pre-existing orders have empty or partial history, but future successful transitions are recorded, including ADMIN actions on legacy orders.
+
+### Automatic expiration of unconfirmed orders
+
+The existing business model deducts inventory when an order enters CREATED; that stock is held until fulfillment or cancellation. Automatic expiration therefore uses the existing **CREATED -> CANCELLED** transition and ORDER_CANCELLATION movements. No EXPIRED status or new HTTP mutation endpoint is introduced. Confirmed/shipped/delivered orders are never expired. Legacy unowned CREATED orders are eligible too; inactive products can still have held stock restored.
+
+| Environment variable | Default | Accepted range / meaning |
+| --- | --- | --- |
+| `ORDER_EXPIRATION_ENABLED` | `true` | Enables/disables the scheduled task |
+| `ORDER_EXPIRATION_TTL` | `30m` | 1 second to 365 days, measured from createdAt |
+| `ORDER_EXPIRATION_BATCH_SIZE` | `100` | 1-500 scalar candidates per database query |
+| `ORDER_EXPIRATION_POLL_INTERVAL` | `60s` | 1 second to 1 day, fixed delay after the previous sweep completes |
+| `ORDER_EXPIRATION_INITIAL_DELAY` | `60s` | 0 to 1 day after application startup |
+
+Set these in the ignored `.env` and load it using the existing local instructions, or use the optional API Compose profile; both read the same variables. Changes require an application restart. **Upgrade note:** old CREATED orders older than the configured TTL can be cancelled on the first sweep. Set `ORDER_EXPIRATION_ENABLED=false` before upgrading if existing unconfirmed orders need operator review. Changing TTL applies to existing orders; there is no per-order expiry snapshot.
+
+[OrderExpirationScheduler](src/main/java/com/example/ordermanagement/order/OrderExpirationScheduler.java) delegates to a nontransactional sweep. The sweep captures one UTC Clock cutoff, selects only `(id, createdAt)` in oldest-first batches, and advances a `(createdAt, id)` keyset instead of using offsets over a shrinking result set. It continues past failed candidates, retries them on later sweeps, and never loads all orders/items into memory. Each sweep scans all currently eligible candidates in bounded pages; a large backlog or many lock timeouts can lengthen the interval between sweeps.
+
+[OrderExpirationWorker](src/main/java/com/example/ordermanagement/order/OrderExpirationWorker.java) is a separate proxied bean with **REQUIRES_NEW**: each order commits or rolls back independently. It locks the order with PESSIMISTIC_WRITE and rechecks CREATED plus `createdAt <= cutoff` inside that transaction. [OrderCancellation](src/main/java/com/example/ordermanagement/order/OrderCancellation.java) shares the manual cancellation rules, locks products by ascending ID, validates overflow, restores stock and saves inventory movements. SYSTEM status history and all updates commit together. There is no fake admin identity or ambient SecurityContext requirement; HTTP role/ownership rules remain intact.
+
+If confirmation locks first and commits, the expiration waiter sees CONFIRMED and skips. If expiration commits first, confirmation returns 409. Manual cancel and multiple schedulers serialize on the same lock: subsequent attempts see CANCELLED and do no work, so stock and history are not duplicated. Expiration is a **background policy, not a hard deadline at the confirm API**: after the TTL, confirmation can still win before a sweep locks the row. Application uptime, backlog, clock synchronization and database availability affect when cancellation happens.
+
+A failed history/stock/status write rolls back that entire order transaction; the sweep logs the failure and continues. Lock timeout or stock-restoration overflow leaves the order CREATED for a later retry. Overflow still requires an operator to correct inventory; the task never drops stock or force-completes cancellation. A restart simply rescans PostgreSQL. Multiple instances can run the task safely via row locking, but there is no leader election, distributed lease, exhaustive deadlock proof or universal exactly-once guarantee.
+
+Expiration does not delete or mutate an idempotency receipt. A retry of a previously successful POST still returns 200 with its original CREATED response; use GET to see the current CANCELLED state. A new intended purchase needs a new key.
+
+For a short **local-only** demo, set TTL to `20s`, poll interval to `5s` and initial delay to `5s`, restart the API, then use requests 117-121 in [requests.http](requests.http). Create one order and leave it unconfirmed; after its deadline and a sweep, inspect CANCELLED, a SYSTEM event with `performedById: null`, and one stock restoration. Repeating the reads/retry does not restore inventory again. Restore the 30-minute default before the normal fulfillment demo. Automated business tests use a fixed Clock and SQL fixtures, never Thread.sleep to advance expiration time.
 
 ### Validation, HTTP status, and errors
 
@@ -451,15 +484,15 @@ Linux/macOS:
 
 The first command runs unit/MVC tests without Docker, a database, .env or production secrets. The integration profile also runs real PostgreSQL Testcontainers; Docker must be available. Test credentials/signing keys are generated at runtime. Surefire discovers *Test, Failsafe discovers *IT. `verify` includes the unit/MVC suite again; those repeated executions are not added twice to the totals below.
 
-Local status-history verification on **28 November 2026**, Windows / Java 21 / Maven Wrapper 3.9.11: `test` and the final `clean verify -Pintegration` completed with **BUILD SUCCESS**. The standalone `test` ran **462** cases. The final verification passed **668** cases across **30** classes, with **zero failures, errors or skipped tests**:
+Local automatic-expiration verification on **28 November 2026**, Windows / Java 21 / Maven Wrapper 3.9.11: `test` and the final `clean verify -Pintegration` completed with **BUILD SUCCESS**. The standalone `test` ran **482** cases. The final verification passed **706** cases across **32** classes, with **zero failures, errors or skipped tests**:
 
 | Group | Passed | Evidence |
 | --- | ---: | --- |
-| Unit | 234 | Domain/Mockito service tests and real Nimbus JWT validator tests; no database |
+| Unit | 254 | Domain/Mockito service tests and real Nimbus JWT validator tests; no database |
 | MVC slice | 228 | HTTP binding, validation, error shape and security filters; business services/repositories mocked |
-| PostgreSQL integration | 206 | Real JPA/JDBC transactions, SQL constraints, ownership, HTTP authentication, migrations and controlled lock races |
+| PostgreSQL integration | 224 | Real JPA/JDBC transactions, SQL constraints, ownership, HTTP authentication, migrations and controlled lock races |
 
-XML reports are generated in `target/surefire-reports` and `target/failsafe-reports` and excluded from Git. Local feature logs are `.cache/status-history-unit.log` and `.cache/status-history-full-verify.log`; focused verification additionally covered OpenAPI/migrations/history before the full run. The earlier 593-case result remains historical in [FINAL_REVIEW.md](FINAL_REVIEW.md). Counts include parameterized cases; they are not coverage percentages or performance results.
+XML reports are generated in `target/surefire-reports` and `target/failsafe-reports` and excluded from Git. Local feature logs are `.cache/expiration-unit.log` and `.cache/expiration-full-verify.log`; focused verification additionally covered OpenAPI/migrations/history/expiration before the full run. The prior 668-case status-history verification is historical. The earlier 593-case result remains historical in [FINAL_REVIEW.md](FINAL_REVIEW.md). Counts include parameterized cases; they are not coverage percentages or performance results.
 
 | Verification area | Main integration evidence |
 | --- | --- |
@@ -471,12 +504,13 @@ XML reports are generated in `target/surefire-reports` and `target/failsafe-repo
 | CUSTOMER scope, ADMIN legacy orders, summary projection without item queries | [OrderListingIT](src/test/java/com/example/ordermanagement/integration/OrderListingIT.java) |
 | Restock/adjustment, history, overflow, SQL failure rollback, inventory races | [InventoryManagementIT](src/test/java/com/example/ordermanagement/integration/InventoryManagementIT.java) |
 | Status creation/transitions, actor/reason, ownership, SQL rollback in both directions, idempotent replay and controlled transition races | [OrderStatusHistoryIT](src/test/java/com/example/ordermanagement/integration/OrderStatusHistoryIT.java) |
-| Empty database and each V1-V8 baseline upgraded to V9 with existing data and no history backfill | [MigrationCompatibilityIT](src/test/java/com/example/ordermanagement/integration/MigrationCompatibilityIT.java) |
+| Empty database and each V1-V9 baseline upgraded to V10; preserved data and USER attribution, no invented history/accounts | [MigrationCompatibilityIT](src/test/java/com/example/ordermanagement/integration/MigrationCompatibilityIT.java) |
+| Fixed-clock deadlines, repeated execution, multi-batch failures/retry, SQL rollback, confirmation/cancel/scheduler races and expiration index plan | [OrderExpirationIT](src/test/java/com/example/ordermanagement/integration/OrderExpirationIT.java) |
 | All 20 operations: DTOs, permissions in documentation, success/error statuses, Swagger HTTP assets | [ApiDocumentationIT](src/test/java/com/example/ordermanagement/integration/ApiDocumentationIT.java) |
 
 Rollback tests deliberately fail SQL writes and inspect persisted state after the transaction ends. Controlled concurrency tests observe PostgreSQL `pg_stat_activity.wait_event_type = 'Lock'` before releasing the first transaction. Mockito tests do not prove either behavior; these races do not exhaust all possible schedules.
 
-The [GitHub Actions workflow](.github/workflows/ci.yml) checks Docker, then runs `./mvnw -B -ntp verify -Pintegration` on push/PR with Java 21 and a 20-minute timeout. This includes unit/MVC tests, fresh migration, V1-V8 upgrades to V9 and all PostgreSQL integration tests. The Unix wrapper is versioned executable with LF endings. Local test results are separate from GitHub Actions run results.
+The [GitHub Actions workflow](.github/workflows/ci.yml) checks Docker, then runs `./mvnw -B -ntp verify -Pintegration` on push/PR with Java 21 and a 20-minute timeout. This includes unit/MVC tests, fresh migration, V1-V9 upgrades to V10 and all PostgreSQL integration tests. The Unix wrapper is versioned executable with LF endings. Local test results are separate from GitHub Actions run results.
 
 Docker Compose smoke verification on **21 November 2026** also built the API with the current Dockerfile and ran `scripts/demo.ps1` twice: first on a fresh database, then on the populated database. Both runs completed with stock 22 and seven movements per new keyboard. Headless Chrome rendered all 19 Swagger operations with Authorize. PostgreSQL-only Compose worked without JWT configuration; login and an existing token still worked after recreating the API with bootstrap disabled and its password removed. The isolated verification stack/volume and temporary credentials were cleaned up. These smoke checks are additional to the JUnit count.
 
@@ -485,7 +519,7 @@ Docker Compose smoke verification on **21 November 2026** also built the API wit
 - **Password storage:** BCrypt cost 12 with a fresh salt; no reversible password encryption. Validate 72 UTF-8 bytes before hashing so long Unicode passwords cannot be silently truncated. Normalize emails, never passwords. Hashing/verification uses Spring's PasswordEncoder and DaoAuthenticationProvider. See [Spring password storage](https://docs.spring.io/spring-security/reference/features/authentication/password-storage.html).
 - **JWT:** HS256 is sufficient for one issuing/verifying monolith. A random environment-provided key is mandatory. Spring/Nimbus verifies signatures with the pinned algorithm, issuer/audience, required numeric subject/role/iat/exp, timestamps, and 30-second clock leeway. JWTs are signed, not encrypted; they contain no password/hash/email. Replacing the secret invalidates existing tokens. See [Spring Resource Server JWT](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html).
 - **Identity freshness:** Each JWT request rechecks the database account and role. Deleted accounts or changed roles invalidate old tokens. No HTTP session, refresh token, logout endpoint, individual token denylist, password reset, or role-change API is implemented. Access tokens otherwise remain usable until expiry; production deployment would need HTTPS and an appropriate abuse/rate-limit policy.
-- **Authorization:** Request matchers and method security check roles; repository ownership predicates protect Order reads. A role alone is not ownership. ADMIN-only cancellation preserves existing lifecycle/stock rules. User IDs/roles cannot be assigned through registration/order request DTOs.
+- **Authorization:** Request matchers and method security check roles; repository ownership predicates protect Order reads. A role alone is not ownership. HTTP cancellation remains ADMIN-only; the internal expiration worker is a separate SYSTEM operation with no new API or user impersonation. User IDs/roles cannot be assigned through registration/order request DTOs.
 - **CSRF/CORS:** CSRF is disabled because authentication uses explicit bearer headers with no cookie/basic/form session. This choice must be revisited if cookie authentication is introduced. No permissive cross-origin policy is added.
 - **Transactions/locking:** Order creation, cancellation, restock, signed adjustment and movements retain their write transactions and pessimistic product locks. Products are locked in ascending ID order; lifecycle/cancel lock the order first. Adjustment locks one product, checks bounds using long arithmetic, and writes its movement in the same transaction. Idempotency claims precede product locks. Authorization does not replace database concurrency controls.
 - **Migration compatibility:** Keep legacy owners/receipts NULL and ADMIN-only/archived rather than guessing user ownership. New application-created orders always have an owner. Schema nullability is an explicit compatibility limitation, not a claim that raw SQL obeys authorization. Core order URLs/payloads remain; protected endpoints require authentication, and metadata PUT intentionally excludes the former stockQuantity field.
@@ -495,7 +529,7 @@ Docker Compose smoke verification on **21 November 2026** also built the API wit
 
 - **Authentication operations:** No refresh tokens, individual token revocation/logout, password reset, rate limiting, or user/role administration. HS256 uses one environment-provided key; replacing it invalidates all tokens. Production hosting would need HTTPS and secret lifecycle management. Duplicate-email registration intentionally returns 409.
 - **Retry retention:** Order receipts have no expiry/cleanup. Restock and adjustment are not idempotent; an uncertain successful response must be reconciled before retry. A live stalled transaction has no application lease takeover; the five-second lock timeout limits waiters, not total transaction duration.
-- **Stock reservations:** CREATED orders hold deducted stock until an ADMIN fulfills/cancels them; there is no automatic expiry. If inventory has since been increased to capacity, cancellation can return 409 for overflow and leave order/stock/history unchanged.
-- **Audit scope:** No backfill for legacy stock or pre-V9 order status events; stock movements have no actor-user field, and availability changes have no audit history. Order status events do record their authenticated actor and optional reason from V9 onward. Immutability is enforced through application mapping/API, not against direct database administrators. Legacy orders/receipts retain nullable ownership as documented.
+- **Stock reservations:** CREATED orders hold deducted stock until fulfillment or manual/automatic cancellation. Expiration is a scheduled soft deadline, not a payment timeout/SLA. If inventory has since been increased to capacity, cancellation fails for overflow and leaves order/stock/history unchanged; the scheduler retries and logs the failure, but operator intervention is needed to free capacity. Multiple instances can repeat scans; there is no task leadership or operational alerting system.
+- **Audit scope:** No backfill for legacy stock or pre-V9 order status events; stock movements have no actor-user field, and availability changes have no audit history. Order status events record their authenticated USER actor or SYSTEM expiration attribution and optional reason. Immutability is enforced through application mapping/API, not against direct database administrators. Legacy orders/receipts retain nullable ownership as documented.
 - **Concurrency and scale:** Metadata edits use the product lock but have no @Version/ETag to detect stale edit intent. Page size/offset bounds do not make large offsets cheap. Name substring search has no trigram index; order filters may need composite indexes after representative EXPLAIN measurements. Controlled lock-race tests are not exhaustive stress tests or throughput benchmarks.
 - **Business scope:** No payment, currency conversion, tax/discount calculation, carrier integration, frontend, or distributed transaction. Monetary values use a single implicit currency; production currency rules are not modeled.

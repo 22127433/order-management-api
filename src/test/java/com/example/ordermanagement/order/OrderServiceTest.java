@@ -32,7 +32,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.InjectMocks;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -46,10 +45,12 @@ class OrderServiceTest {
     @Mock private OrderStatusHistoryRepository statusHistoryRepository;
     @Mock private CurrentUser currentUser;
     @Mock private UserRepository users;
-    @InjectMocks private OrderService service;
+    private OrderService service;
 
     @BeforeEach
     void identityFixture() {
+        service = new OrderService(orderRepository, productRepository, stockMovementRepository, currentUser, users,
+                statusHistoryRepository, new OrderCancellation(productRepository, stockMovementRepository));
         org.mockito.Mockito.lenient().when(currentUser.id()).thenReturn(1L);
         org.mockito.Mockito.lenient().when(currentUser.isAdmin()).thenReturn(true);
         org.mockito.Mockito.lenient().when(users.getReferenceById(1L)).thenReturn(TestSecurity.user(1L));

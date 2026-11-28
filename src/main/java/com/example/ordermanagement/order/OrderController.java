@@ -51,7 +51,8 @@ public class OrderController {
     @Operation(summary = "Create an order", description = "CUSTOMER or ADMIN. Owner comes from the authenticated principal; client userId is rejected. "
             + "Accepts 1–100 distinct products, each with quantity 1–1000000. "
             + "Locks products by ascending ID, rejects inactive products with 409, calculates BigDecimal price snapshots, and deducts stock with inventory movements "
-            + "in one transaction. An optional Idempotency-Key makes retries durable in PostgreSQL: equivalent payloads replay the "
+            + "in one transaction. CREATED orders are automatically cancelled after a configurable TTL (30 minutes by default) by a scheduler, "
+            + "restoring held stock; confirmation and expiration serialize on the order lock. An optional Idempotency-Key makes retries durable in PostgreSQL: equivalent payloads replay the "
             + "original creation snapshot, even after the order changes state. Reordering items does not change payload identity. "
             + "A different valid payload using a committed key returns 409. Concurrent callers wait for the key owner; lock timeout "
             + "returns 409 for retry. Failed transactions do not consume keys. Keys are scoped per authenticated user and retained indefinitely. "
@@ -119,7 +120,8 @@ public class OrderController {
     @GetMapping("/{id}/status-history")
     @Operation(summary = "Get order status history", description = "CUSTOMER: own orders only; another user's order returns 404. "
             + "ADMIN: any order, including legacy unowned orders. Read-only events are paginated in recording order (id ASC), "
-            + "with UTC timestamps, actor user IDs and optional reasons. page is zero-based, size is 1-100 and page*size must fit an int. "
+            + "with UTC timestamps, actorType USER/SYSTEM and optional reasons. SYSTEM expiration has a null performedById; USER has the authenticated user ID. "
+            + "page is zero-based, size is 1-100 and page*size must fit an int. "
             + "Creation records null -> CREATED; successful transitions record old/new status atomically with the order. "
             + "No backfill: legacy orders can have empty or partial history. Idempotent creation replays do not add events.")
     @ApiResponse(responseCode = "200", description = "Order status event page; empty history is valid", useReturnTypeSchema = true)

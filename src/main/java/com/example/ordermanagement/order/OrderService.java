@@ -24,16 +24,18 @@ public class OrderService {
     private final OrderStatusHistoryRepository statusHistoryRepository;
     private final CurrentUser currentUser;
     private final UserRepository users;
+    private final OrderCancellation cancellation;
 
     public OrderService(OrderRepository orderRepository, ProductRepository productRepository,
                         StockMovementRepository stockMovementRepository, CurrentUser currentUser, UserRepository users,
-                        OrderStatusHistoryRepository statusHistoryRepository) {
+                        OrderStatusHistoryRepository statusHistoryRepository, OrderCancellation cancellation) {
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.stockMovementRepository = stockMovementRepository;
         this.statusHistoryRepository = statusHistoryRepository;
         this.currentUser = currentUser;
         this.users = users;
+        this.cancellation = cancellation;
     }
 
     @Transactional
@@ -148,20 +150,8 @@ public class OrderService {
     public OrderResponse cancel(Long id, String reason) {
         reason = new OrderStatusChangeRequest(reason).reason();
         CustomerOrder order = findForUpdate(id);
-        order.ensureCancellable();
         OrderStatus previous = order.getStatus();
-
-        Map<Long, Integer> quantities = new TreeMap<>();
-        order.getItems().forEach(item -> quantities.put(item.getProduct().getId(), item.getQuantity()));
-        Map<Long, Product> products = lockProducts(quantities);
-        quantities.forEach((productId, quantity) -> products.get(productId).ensureStockCanBeRestored(quantity));
-        quantities.forEach((productId, quantity) -> {
-            Product product = products.get(productId);
-            int before = product.getStockQuantity();
-            product.restoreStock(quantity);
-            stockMovementRepository.save(StockMovement.cancellation(product, order, quantity, before));
-        });
-        order.cancel();
+        cancellation.restoreStockAndCancel(order);
         recordTransition(order, previous, reason);
         return OrderResponse.from(order);
     }

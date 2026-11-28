@@ -38,9 +38,13 @@ public class OrderStatusHistory {
     @Column(nullable = false, updatable = false)
     private Instant changedAt;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "performed_by_id", nullable = false, updatable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "performed_by_id", updatable = false)
     private AppUser performedBy;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10, updatable = false)
+    private OrderStatusActorType actorType;
 
     @Column(length = 500, updatable = false)
     private String reason;
@@ -48,7 +52,14 @@ public class OrderStatusHistory {
     protected OrderStatusHistory() { }
 
     private OrderStatusHistory(CustomerOrder order, OrderStatus previousStatus, AppUser actor, String reason) {
-        if (order == null || actor == null || order.getStatus() == null
+        this(order, previousStatus, actor, reason, OrderStatusActorType.USER,
+                previousStatus == null && order != null ? order.getCreatedAt() : Instant.now());
+    }
+
+    private OrderStatusHistory(CustomerOrder order, OrderStatus previousStatus, AppUser actor, String reason,
+                               OrderStatusActorType actorType, Instant changedAt) {
+        if (order == null || changedAt == null || order.getStatus() == null
+                || (actorType == OrderStatusActorType.USER && actor == null)
                 || (previousStatus == null ? order.getStatus() != OrderStatus.CREATED
                     : !previousStatus.canTransitionTo(order.getStatus()))) {
             throw new IllegalArgumentException("History must describe an allowed order creation or status transition");
@@ -59,8 +70,9 @@ public class OrderStatusHistory {
         this.order = order;
         this.previousStatus = previousStatus;
         this.newStatus = order.getStatus();
-        this.changedAt = previousStatus == null ? order.getCreatedAt() : Instant.now();
+        this.changedAt = changedAt;
         this.performedBy = actor;
+        this.actorType = actorType;
         this.reason = reason == null ? null : reason.strip();
     }
 
@@ -75,11 +87,20 @@ public class OrderStatusHistory {
         return new OrderStatusHistory(order, previousStatus, actor, reason);
     }
 
+    public static OrderStatusHistory expired(CustomerOrder order, Instant changedAt) {
+        if (order == null || order.getStatus() != OrderStatus.CANCELLED) {
+            throw new IllegalArgumentException("Expiration requires a cancelled order");
+        }
+        return new OrderStatusHistory(order, OrderStatus.CREATED, null, "Unconfirmed order expired",
+                OrderStatusActorType.SYSTEM, changedAt);
+    }
+
     public Long getId() { return id; }
     public CustomerOrder getOrder() { return order; }
     public OrderStatus getPreviousStatus() { return previousStatus; }
     public OrderStatus getNewStatus() { return newStatus; }
     public Instant getChangedAt() { return changedAt; }
     public AppUser getPerformedBy() { return performedBy; }
+    public OrderStatusActorType getActorType() { return actorType; }
     public String getReason() { return reason; }
 }
