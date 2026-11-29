@@ -664,7 +664,7 @@ POST {{baseUrl}}/api/orders/{{createHistoryOrder.response.body.$.id}}/confirm
 Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
-{"reason":"Payment verified"}
+{"reason":"Ready for fulfillment"}
 
 ### 111. ADMIN Ship Without Body -> 200; backward compatible, reason=null
 POST {{baseUrl}}/api/orders/{{createHistoryOrder.response.body.$.id}}/ship

@@ -4,7 +4,7 @@ Tài liệu được cập nhật theo source ngày **17/11/2026**, bao gồm Pr
 
 Project có CRUD/tìm kiếm/lọc/phân trang Product và vòng đời Order: CREATED → CONFIRMED → SHIPPED → DELIVERED hoặc CREATED → CANCELLED. Stock trừ khi tạo, chỉ hoàn khi hủy từ CREATED. POST tạo Order hỗ trợ Idempotency-Key lưu PostgreSQL; restock chưa có cơ chế này. Đã có đăng ký/đăng nhập JWT, CUSTOMER/ADMIN và ownership của Order qua AppUser; chưa có thanh toán hoặc hồ sơ khách hàng riêng. Căn cứ bảo mật: [AuthService][authservice], [SecurityConfig][securityconfig], [V6][securityschema]. Căn cứ tính năng retry: [IdempotentOrderService][idemservice], [V5][idemschema]. CustomerOrder không phải entity Customer. Căn cứ: [ProductController][pc], [OrderController][oc], [OrderService][os], [OrderStatus][status], [pom.xml][pom].
 
-Kiểm chứng sau Logging/Observability ngày **28/11/2026** có **804 lượt pass**: 281 unit, 249 MVC slice, 274 PostgreSQL integration; không failure/error/skip, trên 39 class. Mốc 593 lượt ngày21/11 là lịch sử. Xem [README — Testing](README.md#testing) và XML Surefire/Failsafe local. Mốc 339 lượt ngày 17/11 và 67 lượt trong [REVIEW.md][review] là lịch sử, không dùng thay kết quả mới. Không suy diễn số test thành coverage hay hiệu năng.
+Kiểm chứng final review ngày **29/11/2026** có **814 lượt pass**: 281 unit, 249 MVC slice, 284 PostgreSQL integration; không failure/error/skip, trên 40 class. Bản ôn nhanh 25 câu nằm ở [INTERVIEW_QA.md](INTERVIEW_QA.md); bằng chứng/giới hạn ở [PORTFOLIO_REVIEW.md](PORTFOLIO_REVIEW.md). Mốc 593 lượt ngày21/11 là lịch sử. Xem [README — Testing](README.md#testing) và XML Surefire/Failsafe local. Mốc 339 lượt ngày 17/11 và 67 lượt trong [REVIEW.md][review] là lịch sử, không dùng thay kết quả mới. Không suy diễn số test thành coverage hay hiệu năng.
 
 ## Mục lục
 
@@ -518,7 +518,7 @@ Các scenario lifecycle bổ sung trong cùng class:
 
 **Chờ khóa thật:** Hai test overlap cũ kiểm tra overselling và cancel trùng; ba test lifecycle concurrency mới kiểm tra duplicate action, hai chiều confirm–cancel và adjacent actions. Tất cả dùng pg_stat_activity để xác nhận wait trước commit. Reversed-items chỉ là regression scenario; unit inOrder chỉ kiểm tra mock. Căn cứ: [OrderManagementIT][it], [OrderServiceTest][ost].
 
-**Không suy diễn:** 804 lượt gồm 281 unit, 249 MVC slice và 274 PostgreSQL IT; không phải tất cả đều chứng minh database. Không có kết luận mọi interleaving đều không deadlock, 100% coverage hay throughput production. Căn cứ: [README Testing](README.md#testing), [OrderManagementIT][it], [AuthenticationAuthorizationIT][authit], [pom.xml][pom].
+**Không suy diễn:** 814 lượt gồm 281 unit, 249 MVC slice và 284 PostgreSQL IT; không phải tất cả đều chứng minh database. Không có kết luận mọi interleaving đều không deadlock, 100% coverage hay throughput production. Căn cứ: [README Testing](README.md#testing), [OrderManagementIT][it], [AuthenticationAuthorizationIT][authit], [pom.xml][pom].
 
 **Trả lời ngắn:** “Em có unit test cho quyết định nghiệp vụ, nhưng em không dùng mock để kết luận transaction đúng. Hai SQL-failure test kiểm tra rollback với PostgreSQL, và hai overlap test quan sát request thực sự chờ row lock. Đây là bằng chứng cho các kịch bản được test, không phải benchmark hay lời bảo đảm mọi tình huống.” [Integration test][it].
 
@@ -828,7 +828,7 @@ OrderResponse dùng unitPrice/subtotal đã lưu trong OrderItem và totalAmount
 
 #### D10. Vì sao số lượt test lớn hơn số method Java?
 
-Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest chỉ có một method nhưng kiểm tra 25 cặp trạng thái; OrderServiceTest có 20 method và 43 lượt do quantity/valid/invalid transition chạy nhiều dữ liệu. Báo cáo hiện có 804 lượt trên 39 class; đọc XML Surefire/Failsafe để biết kết quả chạy, không đếm method rồi suy ra tất cả pass. Căn cứ: [OrderStatusTest][statustest], [OrderServiceTest][ost], [README Testing](README.md#testing), [pom.xml][pom].
+Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest chỉ có một method nhưng kiểm tra 25 cặp trạng thái; OrderServiceTest có 20 method và 43 lượt do quantity/valid/invalid transition chạy nhiều dữ liệu. Báo cáo hiện có 814 lượt trên 40 class; đọc XML Surefire/Failsafe để biết kết quả chạy, không đếm method rồi suy ra tất cả pass. Căn cứ: [OrderStatusTest][statustest], [OrderServiceTest][ost], [README Testing](README.md#testing), [pom.xml][pom].
 
 ### 7.3. Năm điểm có thể cải thiện — chưa triển khai
 
@@ -846,7 +846,7 @@ Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest c
 
 Điểm em tập trung là tính nhất quán tồn kho. Khi tạo đơn, service lấy pessimistic write lock trên product theo ID tăng dần, kiểm tra toàn bộ stock rồi mới trừ kho và lưu đơn trong một transaction. Khi hủy, em khóa order để tránh hoàn kho hai lần. Tiền được tính bằng BigDecimal và giá lúc đặt hàng được giữ trong item.
 
-Về kiểm thử, em có unit test Mockito và integration test PostgreSQL/Testcontainers. Lần chạy local mới ghi nhận 804 lượt pass, gồm SQL rollback, chờ row lock và hai chiều confirm–cancel. Project có BCrypt, JWT và ownership theo CUSTOMER/ADMIN; chưa có thanh toán, refresh token hoặc số liệu hiệu năng production; em có thể trình bày rõ giới hạn đó.”
+Về kiểm thử, em có unit test Mockito và integration test PostgreSQL/Testcontainers. Lần chạy local mới ghi nhận 814 lượt pass, gồm SQL rollback, chờ row lock và hai chiều confirm–cancel. Project có BCrypt, JWT và ownership theo CUSTOMER/ADMIN; chưa có thanh toán, refresh token hoặc số liệu hiệu năng production; em có thể trình bày rõ giới hạn đó.”
 
 Căn cứ cho nội dung giới thiệu: [controllers][pc], [OrderController][oc], [OrderService][os], [OrderItem][item], [test PostgreSQL][it], [dependencies][pom], [review][review]. Thời gian cần luyện đọc thực tế, không coi số giây là kết quả đã đo.
 
@@ -864,7 +864,7 @@ Khi hủy đơn, em khóa order trước để hai request không cùng thấy C
 
 Lifecycle còn có CREATED → CONFIRMED → SHIPPED → DELIVERED. Mỗi action khóa order trước khi kiểm tra, không trừ stock thêm. Confirm và cancel cạnh tranh thì chỉ nhánh hợp lệ theo trạng thái đã commit được tiếp tục; hai action liền nhau có thể cùng thành công nếu đúng thứ tự. Căn cứ: [OrderStatus][status], [OrderService][os], [test lifecycle concurrency][it].
 
-Về test, Mockito giúp em kiểm tra rule nghiệp vụ nhanh nhưng không chứng minh transaction. Em dùng PostgreSQL Testcontainers để gây lỗi stock UPDATE sau khi đã INSERT đơn và kiểm tra DB rollback. Với concurrency, test giữ transaction đầu, nhìn pg_stat_activity để xác nhận request thứ hai thật sự chờ lock, rồi mới cho commit. Lần chạy local hiện có 804 lượt test pass; em không coi đó là coverage hay benchmark. Căn cứ: [unit tests][ost], [integration tests][it], [review][review].
+Về test, Mockito giúp em kiểm tra rule nghiệp vụ nhanh nhưng không chứng minh transaction. Em dùng PostgreSQL Testcontainers để gây lỗi stock UPDATE sau khi đã INSERT đơn và kiểm tra DB rollback. Với concurrency, test giữ transaction đầu, nhìn pg_stat_activity để xác nhận request thứ hai thật sự chờ lock, rồi mới cho commit. Lần chạy local hiện có 814 lượt test pass; em không coi đó là coverage hay benchmark. Căn cứ: [unit tests][ost], [integration tests][it], [review][review].
 
 Project có authentication JWT, authorization CUSTOMER/ADMIN và ownership tại DB; chưa có payment, refresh token, logout/revocation từng token hoặc rate limiting. Idempotency scope theo user và giữ receipt vô hạn; restock chưa nhận key. Em ưu tiên retention, vòng đời credential và chống lạm dụng khi mở rộng. Em có thể trace code và phân biệt unit mock với kiểm chứng HTTP/PostgreSQL thật. Căn cứ: [AuthService][authservice], [SecurityConfig][securityconfig], [OrderService][os], [V6][securityschema].
 
@@ -1576,6 +1576,24 @@ Căn cứ: [ReportWindowTest][reportwindowtest], [AdminReportControllerTest][rep
 | [ApiDocumentationIT](src/test/java/com/example/ordermanagement/integration/ApiDocumentationIT.java) — everyBusinessOperationDocumentsSafeOptionalCorrelationHeaderAndResponseHeader | Mọi operation mô tả optional UUID request header và response header, kể cả shared error refs. |
 
 Unit callback simulation và MVC mock không chứng minh transaction PostgreSQL; các scenario trong ObservabilityIT mới chạy qua Spring proxy và DB thật. Không suy ra coverage phần trăm, throughput hoặc mọi tình huống production từ số test.
+
+### 8.20. Production profiles và final portfolio review
+
+Profile dev mặc định giữ local Swagger; shared integration fixture bật test; ProductionConfigurationIT chọn prod với inheritProfiles=false. Prod lấy DB credentials/JWT từ môi trường, tắt Swagger ngay cả khi biến dev API_DOCS_ENABLED=true, dùng JPA validate/Flyway validate, clean/baseline/out-of-order disabled. Xem [profiles](src/main/resources/application-prod.yml), [fixture](src/test/java/com/example/ordermanagement/support/JwtTestProperties.java), [test production](src/test/java/com/example/ordermanagement/integration/ProductionConfigurationIT.java).
+
+Compose production độc lập với Compose local để không vô tình publish DB port. Init script tạo application DB role không phải superuser; role vẫn sở hữu schema cho Flyway nên chưa phải runtime least privilege hoàn toàn. Image multi-stage chạy UID10001; root read-only và tmpfs ở Compose. Stop grace75s chứa HTTP phase30s và scheduler wait20s; idle graceful stop đã kiểm chứng, active-request draining dưới tải chưa đo. Xem [Dockerfile](Dockerfile), [Compose](compose.production.yaml), [init role](deploy/postgres/init-app-user.sh), [runbook](DEPLOYMENT.md).
+
+Production smoke đã phát hiện assertion port quá phụ thuộc output Compose: một exposed port chưa publish có thể được in thành :0. Script chuyển sang kiểm tra HostConfig.PortBindings, chuẩn hóa CRLF của CLI khi chạy Git Bash và chỉ chấp nhận exit0/143 khi có log graceful-completion. Xác minh backup/restore chạy ở DB tạm, không restore đè production. Xem [smoke](scripts/smoke-production.sh), [backup](scripts/backup-db.sh), [review](PORTFOLIO_REVIEW.md).
+
+| ProductionConfigurationIT method | Điều được chứng minh |
+| --- | --- |
+| productionMigratesWithNonSuperuserAndNeverEnablesSchemaRecreationOrFlywayClean | Migrate V11 bằng app role không có quyền superuser/createDB/createRole/replication; Flyway clean bị chặn và không seed dữ liệu. |
+| productionDisablesSwaggerEvenWithDevelopmentDocsVariableEnabled | Các URL spec/UI trả404 trong prod dù biến dev bật docs. |
+| productionHealthOmitsDatabaseAndConfigurationDetails | Root/liveness/readiness HTTP thật UP nhưng không details/components hay secret. |
+| productionKeepsMetricsAdminOnlyAndSensitiveManagementEndpointsDenied | JWT thật: anonymous401, CUSTOMER403, ADMIN200 cho metrics; env/configprops/heapdump/loggers/health component vẫn deny. |
+| productionConfiguresGracefulShutdownAndDoesNotTrustArbitraryForwardedHeaders | Prod có grace/await đúng cấu hình và không tin forwarded headers tùy ý; không tự suy ra đã kiểm chứng draining dưới tải. |
+
+Các test production có 10 invocation do parameterized cases. CI được cấu hình Maven verify, Buildx build/load và isolated smoke; chưa chạy workflow trên GitHub cho các commit local mới. Không dùng số test làm coverage%, không nhận production experience. Bản CV bốn bullet ở [CV_PROJECT.md](CV_PROJECT.md), tập trung consistency/retry/ownership/testing.
 
 ## Bản đồ source để mở nhanh khi luyện nói
 
