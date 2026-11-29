@@ -10,7 +10,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -22,3 +22,16 @@ jobs:
         run: docker info > /dev/null
       - name: Unit, MVC, security, PostgreSQL, OpenAPI, observability and V1-V10 upgrades
         run: ./mvnw -B -ntp verify -Pintegration
+      - uses: docker/setup-buildx-action@v3
+      - name: Build release image without publishing
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: order-management-api:ci
+          build-args: REVISION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Production Compose, migration, persistence and backup smoke tests
+        run: sh scripts/smoke-production.sh order-management-api:ci

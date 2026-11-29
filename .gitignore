@@ -3,6 +3,10 @@ target/
 .cache/
 *.class
 *.log
+backups/
+*.dump
+*.dump.tmp
+.env.restore
 
 # Local environment files; keep the safe template versionable
 .env

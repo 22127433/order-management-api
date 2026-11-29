@@ -1,4 +1,7 @@
 target
+backups
+*.dump
+*.dump.tmp
 .git
 .cache
 .env

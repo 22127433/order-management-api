@@ -2,7 +2,9 @@ package com.example.ordermanagement.support;
 
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.ActiveProfiles;
 
+@ActiveProfiles("test")
 public abstract class JwtTestProperties {
     @DynamicPropertySource
     static void jwtProperties(DynamicPropertyRegistry registry) {

@@ -15,10 +15,12 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
+    stop_grace_period: 60s
 
   api:
     profiles: ["app"]
     build: .
+    stop_grace_period: 75s
     environment:
       DB_HOST: postgres
       DB_PORT: 5432

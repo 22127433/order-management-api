@@ -1,0 +1,6 @@
+# Real integration databases and signing keys are supplied by test fixtures at runtime.
+app:
+  bootstrap-admin:
+    enabled: false
+  order-expiration:
+    enabled: false

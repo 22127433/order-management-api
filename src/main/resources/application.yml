@@ -1,4 +1,6 @@
 spring:
+  profiles:
+    default: dev
   application:
     name: order-management-api
   datasource:
@@ -17,6 +19,17 @@ spring:
           time_zone: UTC
   flyway:
     enabled: true
+    clean-disabled: true
+    validate-on-migrate: true
+    baseline-on-migrate: false
+    out-of-order: false
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
+  task:
+    scheduling:
+      shutdown:
+        await-termination: true
+        await-termination-period: 20s
   jackson:
     deserialization:
       fail-on-unknown-properties: true
@@ -65,6 +78,7 @@ logging:
     org.hibernate.engine.jdbc.spi.SqlExceptionHelper: 'OFF'
 server:
   port: ${SERVER_PORT:8080}
+  shutdown: graceful
   error:
     include-message: never
     include-stacktrace: never
