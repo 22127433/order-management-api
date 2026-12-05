@@ -20,6 +20,17 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Testcontainers
 class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProperties {
+    @Test
+    void inventoryOperationsDocumentOptionalKeysAndReplayHeaders() {
+        JsonNode spec = specification();
+        for (String suffix : List.of("restock", "adjust-stock")) {
+            JsonNode operation = spec.path("paths").path("/api/products/{id}/" + suffix).path("post");
+            assertThat(parameter(operation, "Idempotency-Key").path("required").asBoolean()).isFalse();
+            assertThat(operation.path("responses").path("200").path("headers").has("Idempotency-Replayed")).isTrue();
+            assertThat(operation.path("description").asText()).contains("ADMIN only", "Idempotency-Key", "409");
+        }
+    }
+
     @Container
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
 

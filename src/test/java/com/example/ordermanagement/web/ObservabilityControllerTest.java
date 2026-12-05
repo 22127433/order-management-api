@@ -28,6 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @WebMvcTest(ProductController.class)
 @Import(SecurityConfig.class)
 class ObservabilityControllerTest {
+    @MockitoBean private com.example.ordermanagement.inventory.IdempotentInventoryService inventory;
     @MockitoBean private JwtDecoder decoder;
     @MockitoBean private UserRepository users;
     @MockitoBean private ProductService products;

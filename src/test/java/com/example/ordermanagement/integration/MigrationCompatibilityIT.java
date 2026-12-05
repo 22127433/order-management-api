@@ -32,10 +32,10 @@ class MigrationCompatibilityIT {
         String schema = "fresh_install";
         try {
             Flyway flyway = flyway(schema, null);
-            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(11);
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(12);
             flyway.validate();
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("11");
-            for (String table : List.of("app_users", "products", "customer_orders", "order_items", "stock_movements", "order_idempotency", "order_status_history")) {
+            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("12");
+            for (String table : List.of("app_users", "products", "customer_orders", "order_items", "stock_movements", "order_idempotency", "order_status_history", "inventory_idempotency")) {
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM " + schema + "." + table, Long.class)).as(table).isZero();
             }
             jdbc.execute("INSERT INTO fresh_install.products(name,price,stock_quantity) VALUES ('Default active',1,0)");
@@ -45,8 +45,8 @@ class MigrationCompatibilityIT {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10})
-    void upgradesEveryV1ThroughV10BaselineWithoutRewritingExistingBusinessData(int baseline) {
+    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11})
+    void upgradesEveryV1ThroughV11BaselineWithoutRewritingExistingBusinessData(int baseline) {
         String schema = "upgrade_v" + baseline;
         try {
             assertThat(flyway(schema, Integer.toString(baseline)).migrate().migrationsExecuted).isEqualTo(baseline);
@@ -81,9 +81,9 @@ class MigrationCompatibilityIT {
             var historyBefore = baseline >= 9 ? jdbc.queryForList("SELECT " + historyColumns + " FROM " + schema + ".order_status_history") : List.of();
 
             Flyway upgrade = flyway(schema, null);
-            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(11 - baseline);
+            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(12 - baseline);
             upgrade.validate();
-            assertThat(upgrade.info().current().getVersion().getVersion()).isEqualTo("11");
+            assertThat(upgrade.info().current().getVersion().getVersion()).isEqualTo("12");
             assertThat(jdbc.queryForList("SELECT id,name,description,price,stock_quantity FROM " + schema + ".products")).isEqualTo(productBefore);
             assertThat(jdbc.queryForList("SELECT id,status,total_amount,created_at FROM " + schema + ".customer_orders")).isEqualTo(orderBefore);
             assertThat(jdbc.queryForList("SELECT * FROM " + schema + ".order_items")).isEqualTo(itemsBefore);

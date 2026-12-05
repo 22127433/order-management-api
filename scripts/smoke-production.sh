@@ -73,7 +73,7 @@ expect_status 401 /actuator/metrics
 expect_status 401 /actuator/env
 expect_status 200 /api/products
 step=migrations_and_roles
-test "$(printf '%s\n' 'SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;' | sql | tr -d '\r')" = 11
+test "$(printf '%s\n' 'SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;' | sql | tr -d '\r')" = 12
 test "$(printf '%s\n' 'SELECT rolsuper OR rolcreatedb OR rolcreaterole FROM pg_roles WHERE rolname=current_user;' | sql | tr -d '\r')" = f
 test "$(printf '%s\n' 'SELECT count(*) FROM app_users;' | sql | tr -d '\r')" = 0
 # Synthetic data exists only in this disposable smoke database, never seeded by the application.
@@ -98,7 +98,7 @@ step=persistence_after_recreation
 compose down
 compose up -d --wait --wait-timeout 180
 test "$(printf '%s\n' 'SELECT count(*) FROM products;' | sql | tr -d '\r')" = 1
-test "$(printf '%s\n' 'SELECT count(*) FROM flyway_schema_history WHERE success;' | sql | tr -d '\r')" = 11
+test "$(printf '%s\n' 'SELECT count(*) FROM flyway_schema_history WHERE success;' | sql | tr -d '\r')" = 12
 address=$(compose port api 8080 | tr -d '\r')
 base_url="http://$address"
 expect_status 200 /actuator/health/readiness

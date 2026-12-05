@@ -75,7 +75,7 @@ public class OpenApiConfig {
                                 "Order with id 999 was not found", List.of()))
                         .addResponses("Conflict", error("Business rule, inventory, idempotency, or lock conflict. "
                                         + "For keyed order creation retries, reuse the same key and payload. "
-                                        + "Restock and adjustment are not idempotent; do not blindly retry an uncertain success.", 409,
+                                        + "Use the same Idempotency-Key and payload for inventory retries; unkeyed calls can repeat changes.", 409,
                                 "Resource is busy; retry the request", List.of()))
                         .addResponses("InternalError", error("Unexpected failure; internal details are not returned", 500,
                                 "An unexpected error occurred", List.of())));

@@ -7,7 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 @Schema(description = "Signed, nonzero stock adjustment. Resulting stock must be between 0 and 2147483647. "
-        + "Not idempotent: repeating a successful request applies the delta again.")
+        + "Optional Idempotency-Key supports durable retries; without a key, repeating applies the delta again.")
 public record AdjustStockRequest(
         @Schema(example = "-3", minimum = "-2147483648", maximum = "2147483647",
                 description = "Signed 32-bit integer; positive adds stock, negative removes stock; zero is invalid")

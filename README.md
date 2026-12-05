@@ -47,7 +47,7 @@ For a quick walkthrough, read the lifecycle and transaction sections below, run 
 | Language / build | Java 21, Maven 3.9.11 via Maven Wrapper |
 | Application | Spring Boot 3.5.16, Spring Web / MVC |
 | Persistence | Spring Data JPA, Hibernate, Spring JDBC for key arbitration and report aggregates |
-| Database / migrations | PostgreSQL 17, Flyway V1-V11 |
+| Database / migrations | PostgreSQL 17, Flyway V1-V12 |
 | Authentication | Spring Security 6.5.11, OAuth2 Resource Server / JOSE, Nimbus JWT |
 | Password storage | Spring BCryptPasswordEncoder, cost 12 |
 | Validation | Jakarta Validation and service guards |
@@ -106,6 +106,8 @@ erDiagram
     customer_orders ||--o| order_idempotency : creation_receipt
     customer_orders ||--o{ order_status_history : status_events
     app_users o|--o{ order_status_history : performed_by_USER
+    app_users ||--o{ inventory_idempotency : inventory_key_scope
+    products ||--o{ inventory_idempotency : completed_receipt
 ```
 
 | Table | Key fields and constraints |
@@ -116,6 +118,7 @@ erDiagram
 | `order_items` | Order/product FKs, positive quantity, price/subtotal snapshots; unique (order_id, product_id) |
 | `stock_movements` | Signed delta, stock before/after, type, optional order/reason, timestamp; balance/type CHECKs |
 | `order_idempotency` | Surrogate ID, user FK, client key, canonical payload, order FK, JSON response snapshot, timestamp |
+| `inventory_idempotency` | Composite primary key (user_id, key), canonical operation/product/quantity/reason, product FK, JSON response snapshot, deferred completion trigger |
 | `order_status_history` | Order FK, nullable USER actor FK, actor_type USER/SYSTEM, previous/new status, changed_at, optional reason; transition/actor CHECKs and unique (order_id, new_status) |
 
 Migration [V6](src/main/resources/db/migration/V6__users_order_ownership_and_scoped_idempotency.sql) adds users and ownership without changing old prices, statuses, stock, or journal entries. Existing orders retain `user_id = NULL` and are ADMIN-only; no owner or account is invented. New orders require an owner in the entity factory/service. The column remains nullable to preserve legacy data and allow legacy lifecycle updates; direct SQL is outside application authorization.
@@ -367,7 +370,7 @@ GET /api/admin/reports/inventory/adjustments?from=2026-11-01&to=2026-11-02
 - Registration: normalized (trimmed/lowercased) email up to 254 characters; nonblank password 12-72 characters and at most 72 UTF-8 bytes. Passwords are never trimmed. Login validates email, nonblank password, and the same byte ceiling. Duplicate normalized emails return 409, including concurrent inserts.
 - Product: nonblank name <=120, optional description <=2000, price >=0.01 with at most 12 integer/2 fractional digits. POST requires initial stock 0..2147483647; PUT accepts metadata only and any stockQuantity field returns 400.
 - Order: 1-100 distinct non-null items, positive product IDs, integer quantity 1..1000000. Prices/totals are server-calculated. Missing products return 404; insufficient stock returns 409.
-- Restock: quantity 1..2147483647, required trimmed reason <=500; resulting stock must fit INTEGER. Successful restock is not idempotent and adds stock again if repeated.
+- Restock: quantity 1..2147483647, required trimmed reason <=500; resulting stock must fit INTEGER. Use Idempotency-Key for safe retries; unkeyed successful calls add stock again if repeated.
 - Adjustment: required signed INTEGER `delta` !=0; required trimmed, nonblank `reason` <=500. Zero/missing/fractional/out-of-INTEGER input returns 400. A valid delta that would make stock negative or exceed 2147483647 returns 409 without changing stock/history.
 - Search: optional `keyword` (trimmed, <=120, literal case-insensitive substring), inclusive nonnegative `minPrice`/`maxPrice` with min <= max, `inStock=true` (>0), false (=0), or omitted. All filters combine with AND.
 - Pages: page >=0, size 1..100, page*size <=2147483647. Product defaults: page=0,size=20,sort=id,asc; sort fields id/name/price/stockQuantity, optional asc/desc. Non-ID sorts add ID ascending. History permits only createdAt,asc or createdAt,desc (default desc), with ID in the same direction for ties.
@@ -378,7 +381,7 @@ Errors use ApiError: `timestamp`, `status`, `error`, `message`, `path`, `fieldEr
 
 Optional `Idempotency-Key`: 1-128 case-sensitive ASCII letters/digits or `.`, `_`, `:`, `-`, exactly one value without spaces. Scope is the authenticated user. Without it, each successful request creates a new order. New key: 201 + Location + `Idempotency-Replayed: false`. Same user/key/equivalent payload: 200 + Location + `Idempotency-Replayed: true`, returning the original creation snapshot without another stock/journal write. A different valid payload for that user/key returns 409. Different users may reuse the same key independently.
 
-Payload identity is the sorted set of `(productId,quantity)` pairs; JSON whitespace, property ordering, and item ordering are insignificant. Duplicates still return 400. Replays keep original prices and CREATED status even after cancellation/fulfillment; GET returns current state. Keys are retained indefinitely; deletion/expiry is not implemented. Restock and stock adjustment do not support keys.
+Payload identity is the sorted set of `(productId,quantity)` pairs; JSON whitespace, property ordering, and item ordering are insignificant. Duplicates still return 400. Replays keep original prices and CREATED status even after cancellation/fulfillment; GET returns current state. Keys are retained indefinitely; deletion/expiry is not implemented. Restock and stock adjustment have a separate inventory key space, described below.
 
 The coordinator claims `(user_id,key)` with `INSERT ... ON CONFLICT DO NOTHING` before product locks in READ COMMITTED. A competing insert waits for commit/rollback; a separate SELECT statement obtains the newly committed receipt. Rollback lets a waiting request claim and create. OrderService joins the coordinator's REQUIRED transaction; JDBC and Hibernate share it. A deferred database trigger rejects incomplete reservations at commit. Failures are not cached; a five-second lock timeout returns retryable 409 (Spring's PostgreSQL SQLSTATE translator handles 55P03). An indefinitely stalled live owner still needs database timeout/operator intervention; no lease takeover is implemented. These guarantees apply to retained receipts in this database, not exactly-once in all conditions. See [PostgreSQL unique checks](https://www.postgresql.org/docs/17/index-unique-checks.html) and [READ COMMITTED](https://www.postgresql.org/docs/17/transaction-iso.html).
 
@@ -406,7 +409,13 @@ The history endpoint then includes a MANUAL_ADJUSTMENT with `quantityDelta=-3`, 
 
 [ProductService.adjustStock](src/main/java/com/example/ordermanagement/product/ProductService.java) starts a write transaction, acquires the same `PESSIMISTIC_WRITE` product-row lock used by ordering/restock/cancellation, reads stock before, and calls [Product.adjustStock](src/main/java/com/example/ordermanagement/product/Product.java). The domain method computes `(long) stockQuantity + delta`, checks both bounds, then changes state. The service saves the immutable movement in that same transaction. Any failed movement INSERT or stock UPDATE rolls back both. A waiting operation rechecks the committed stock after taking the lock. Adjustment locks only one product and never an order; multi-product orders still lock ascending product IDs, and cancellation locks the order first. No new lock-order cycle is introduced.
 
-**Retry behavior:** adjustment is not idempotent. Repeating a successful POST applies the delta and adds a new movement again; an Idempotency-Key header does not deduplicate it. If a response is lost, inspect history/reconcile before retrying blindly. Only order creation currently implements persistent idempotency.
+**Durable inventory retries:** both restock and adjustment accept an optional `Idempotency-Key` using the same format as order creation. Inventory keys are scoped per authenticated ADMIN and shared across the two inventory endpoints, separately from order keys. Payload identity includes operation type, product ID, signed quantity and the trimmed reason. JSON field order is insignificant; a changed reason is a different payload.
+
+First success and replay both return **200** to preserve the existing update contract. Keyed responses add `Idempotency-Replayed: false/true`; replay returns the original ProductResponse snapshot, even if later operations changed the product. Use GET/admin listing for current state. The same key with another product, operation or payload returns **409**. Calls without a header retain their previous behavior and can apply changes repeatedly.
+
+[IdempotentInventoryService](src/main/java/com/example/ordermanagement/inventory/IdempotentInventoryService.java) claims the V12 `inventory_idempotency` primary key `(user_id,idempotency_key)` before entering the existing ProductService transaction/product lock. JdbcTemplate and JPA share one READ COMMITTED transaction: receipt, stock and movement commit or roll back together. A conflicting insert waits; a separate SELECT reads the committed snapshot. A rolled-back owner releases its claim so a waiter can execute. A deferred constraint trigger forbids an incomplete receipt at commit. Missing products still return 404; failures do not consume the key. The existing lock timeout maps excessive waits to 409; retry the same key/payload. Receipts are retained indefinitely, without lease takeover or a universal exactly-once guarantee. The product FK index supports reference checks at deletion and costs one index entry per completed receipt.
+
+Example: add `Idempotency-Key: delivery-<fresh-uuid>` to a restock request, send it twice, then verify a single MANUAL_RESTOCK movement. [InventoryIdempotencyIT](src/test/java/com/example/ordermanagement/integration/InventoryIdempotencyIT.java) proves commit/rollback arbitration, failed-write rollback, payload conflicts and ADMIN scoping on PostgreSQL.
 
 ## How to Run
 
@@ -651,7 +660,7 @@ XML reports are generated in `target/surefire-reports` and `target/failsafe-repo
 | CUSTOMER scope, ADMIN legacy orders, summary projection without item queries | [OrderListingIT](src/test/java/com/example/ordermanagement/integration/OrderListingIT.java) |
 | Restock/adjustment, history, overflow, SQL failure rollback, inventory races | [InventoryManagementIT](src/test/java/com/example/ordermanagement/integration/InventoryManagementIT.java) |
 | Status creation/transitions, actor/reason, ownership, SQL rollback in both directions, idempotent replay and controlled transition races | [OrderStatusHistoryIT](src/test/java/com/example/ordermanagement/integration/OrderStatusHistoryIT.java) |
-| Empty database and each V1-V10 baseline upgraded to V11; preserved data and USER attribution, no invented history/accounts | [MigrationCompatibilityIT](src/test/java/com/example/ordermanagement/integration/MigrationCompatibilityIT.java) |
+| Empty database and each V1-V11 baseline upgraded to V12; preserved data and USER attribution, no invented history/accounts | [MigrationCompatibilityIT](src/test/java/com/example/ordermanagement/integration/MigrationCompatibilityIT.java) |
 | Fixed-clock deadlines, repeated execution, multi-batch failures/retry, SQL rollback, confirmation/cancel/scheduler races and expiration index plan | [OrderExpirationIT](src/test/java/com/example/ordermanagement/integration/OrderExpirationIT.java) |
 | ADMIN scalar aggregates, empty data, snapshots, UTC/calendar boundaries, role authorization and exact-SQL EXPLAIN plans | [AdminReportingIT](src/test/java/com/example/ordermanagement/integration/AdminReportingIT.java) |
 | Commit/rollback-safe business logs, replay/cancellation, real bearer metrics permissions, sanitized health/probes and readiness state | [ObservabilityIT](src/test/java/com/example/ordermanagement/integration/ObservabilityIT.java) |
@@ -685,7 +694,7 @@ GitHub Actions retains coverage and sanitized JUnit reports for 14 days, includi
 ## Current Limitations and Technical Risks
 
 - **Authentication operations:** No refresh tokens, individual token revocation/logout, password reset, rate limiting, or user/role administration. HS256 uses one environment-provided key; replacing it invalidates all tokens. Production hosting would need HTTPS and secret lifecycle management. Duplicate-email registration intentionally returns 409.
-- **Retry retention:** Order receipts have no expiry/cleanup. Restock and adjustment are not idempotent; an uncertain successful response must be reconciled before retry. A live stalled transaction has no application lease takeover; the five-second lock timeout limits waiters, not total transaction duration.
+- **Retry retention:** Order and inventory receipts have no expiry/cleanup. Unkeyed restock and adjustment can apply changes again; reconcile uncertain unkeyed successes before retrying. Keyed inventory retries return their original product snapshot. A live stalled transaction has no application lease takeover; the five-second lock timeout limits waiters, not total transaction duration.
 - **Stock reservations:** CREATED orders hold deducted stock until fulfillment or manual/automatic cancellation. Expiration is a scheduled soft deadline, not a payment timeout/SLA. If inventory has since been increased to capacity, cancellation fails for overflow and leaves order/stock/history unchanged; the scheduler retries and logs the failure, but operator intervention is needed to free capacity. Multiple instances can repeat scans; there is no task leadership or operational alerting system.
 - **Audit scope:** No backfill for legacy stock or pre-V9 order status events; stock movements have no actor-user field, and availability changes have no audit history. Order status events record their authenticated USER actor or SYSTEM expiration attribution and optional reason. Immutability is enforced through application mapping/API, not against direct database administrators. Legacy orders/receipts retain nullable ownership as documented.
 - **Concurrency and scale:** Metadata edits use the product lock but have no @Version/ETag to detect stale edit intent. Page size/offset bounds do not make large offsets cheap. Name substring search has no trigram index; order filters may need composite indexes after representative EXPLAIN measurements. Controlled lock-race tests are not exhaustive stress tests or throughput benchmarks.

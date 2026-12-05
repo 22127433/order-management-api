@@ -52,6 +52,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @WithMockUser(username = "1", roles = "ADMIN")
 class ApiControllerTest {
     @MockitoBean private JwtDecoder jwtDecoder;
+    @MockitoBean private com.example.ordermanagement.inventory.IdempotentInventoryService inventory;
     @MockitoBean private UserRepository users;
     private static final String PRODUCT = """
             {"name":"Keyboard","description":"Mechanical","price":29.99,"stockQuantity":10}

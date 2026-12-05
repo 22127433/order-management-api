@@ -19,6 +19,9 @@
 # Inclusive UTC creation dates for sales reports; change to the dates of your demo orders.
 @reportFrom = 2026-11-01
 @reportTo = 2026-11-28
+# Replace these two example keys for each NEW intended operation/demo product; keep unchanged for retries.
+@inventoryRetryKey = inventory-delivery-demo-change-me
+@adjustmentRetryKey = inventory-adjustment-demo-change-me
 
 ### Authentication: Register CUSTOMER once (409 if email already exists)
 # @name registerCustomer
@@ -802,3 +805,43 @@ Authorization: Bearer {{customerToken}}
 
 ### 138. Anonymous metrics access -> 401; correlation ID still returned
 GET {{baseUrl}}/actuator/metrics
+
+### 139. Keyed restock -> 200, Idempotency-Replayed false (first call only)
+POST {{baseUrl}}/api/products/{{keyboardId}}/restock
+Authorization: Bearer {{adminToken}}
+Idempotency-Key: {{inventoryRetryKey}}
+Content-Type: application/json
+
+{"quantity":2,"reason":"Supplier delivery retry demo"}
+
+### 140. Same restock retry -> 200, Idempotency-Replayed true; no second movement
+POST {{baseUrl}}/api/products/{{keyboardId}}/restock
+Authorization: Bearer {{adminToken}}
+Idempotency-Key: {{inventoryRetryKey}}
+Content-Type: application/json
+
+{"quantity":2,"reason":"Supplier delivery retry demo"}
+
+### 141. Reusing the restock key for adjustment -> 409; stock unchanged
+POST {{baseUrl}}/api/products/{{keyboardId}}/adjust-stock
+Authorization: Bearer {{adminToken}}
+Idempotency-Key: {{inventoryRetryKey}}
+Content-Type: application/json
+
+{"delta":2,"reason":"Supplier delivery retry demo"}
+
+### 142. Keyed adjustment -> 200, Idempotency-Replayed false
+POST {{baseUrl}}/api/products/{{keyboardId}}/adjust-stock
+Authorization: Bearer {{adminToken}}
+Idempotency-Key: {{adjustmentRetryKey}}
+Content-Type: application/json
+
+{"delta":-1,"reason":"Damaged item retry demo"}
+
+### 143. Same adjustment retry -> 200, Idempotency-Replayed true; no second deduction
+POST {{baseUrl}}/api/products/{{keyboardId}}/adjust-stock
+Authorization: Bearer {{adminToken}}
+Idempotency-Key: {{adjustmentRetryKey}}
+Content-Type: application/json
+
+{"delta":-1,"reason":"Damaged item retry demo"}

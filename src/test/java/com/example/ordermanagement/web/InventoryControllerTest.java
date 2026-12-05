@@ -43,7 +43,26 @@ import org.springframework.test.web.servlet.MockMvc;
 @Import(SecurityConfig.class)
 @WithMockUser(username = "1", roles = "ADMIN")
 class InventoryControllerTest {
+    @Test
+    void keyedInventoryRequestsExposeReplayHeader() throws Exception {
+        var response = new ProductResponse(1L, "Product", null, BigDecimal.ONE, 12);
+        when(inventory.restock("retry", 1L, new com.example.ordermanagement.inventory.RestockRequest(2, "Delivery")))
+                .thenReturn(new com.example.ordermanagement.inventory.InventoryChangeResult(response, true));
+        mvc.perform(post("/api/products/1/restock").header("Idempotency-Key", "retry")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":2,\"reason\":\"Delivery\"}"))
+                .andExpect(status().isOk()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Idempotency-Replayed", "true"));
+        when(inventory.adjustStock("adjust", 1L, new AdjustStockRequest(-1, "Damage")))
+                .thenReturn(new com.example.ordermanagement.inventory.InventoryChangeResult(response, false));
+        mvc.perform(post("/api/products/1/adjust-stock").header("Idempotency-Key", "adjust")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"delta\":-1,\"reason\":\"Damage\"}"))
+                .andExpect(status().isOk()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Idempotency-Replayed", "false"));
+        verifyNoInteractions(service);
+    }
+
     @MockitoBean private JwtDecoder jwtDecoder;
+    @MockitoBean private com.example.ordermanagement.inventory.IdempotentInventoryService inventory;
     @MockitoBean private UserRepository users;
     @Autowired private MockMvc mvc;
     @MockitoBean private ProductService service;

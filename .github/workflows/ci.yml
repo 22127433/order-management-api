@@ -20,7 +20,7 @@ jobs:
           cache: maven
       - name: Check Docker availability for PostgreSQL Testcontainers
         run: docker info > /dev/null
-      - name: Unit, MVC, security, PostgreSQL, OpenAPI, observability and V1-V10 upgrades
+      - name: Unit, MVC, security, PostgreSQL, OpenAPI, observability and migration upgrades
         run: ./mvnw -B -ntp verify -Pintegration
       - name: Prepare safe test reports
         if: always()
