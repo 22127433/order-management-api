@@ -110,7 +110,8 @@ public class ProductController {
     }
 
     @PutMapping("/{id}")
-    @Operation(tags = "Products", summary = "Replace product metadata", description = "ADMIN only. Accepts name, description and price only. "
+    @Operation(tags = "Products", summary = "Replace product metadata", description = "ADMIN only. Accepts name, description and price, plus optional expectedMetadataRevision. "
+            + "Optional expectedMetadataRevision detects stale metadata edits with 409 after locking; omit it for unconditional legacy updates. "
             + "stockQuantity and active are unknown fields and return 400, even if unchanged. Locks the product; stock and availability are preserved. "
             + "Use restock to add inventory, adjust-stock for signed corrections, and availability PATCH to change sale status. Existing order price snapshots are preserved.")
     @ApiResponse(responseCode = "200", description = "Updated product", useReturnTypeSchema = true)

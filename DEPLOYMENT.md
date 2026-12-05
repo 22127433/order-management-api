@@ -129,7 +129,7 @@ docker compose --env-file .env -f compose.production.yaml up -d --wait --wait-ti
 curl --fail --silent --show-error http://127.0.0.1:8080/actuator/health/readiness
 ```
 
-Flyway applies the next versioned migrations before JPA validation/application readiness. V1–V11 are preserved; V12 adds inventory retry receipts. Checksum mismatches fail startup. There is no automatic clean, `ddl-auto=create/update/create-drop`, automatic baseline or automatic repair. Fix the release/migration deliberately; never edit applied migration files to make deployment pass. Tests cover clean installs and each V1–V11 baseline upgraded to V12. A migration failure is not a reason to delete the database.
+Flyway applies the next versioned migrations before JPA validation/application readiness. V1–V11 are preserved; V12 adds inventory retry receipts and V13 adds a zero-default metadata edit revision without rewriting stock/history. Checksum mismatches fail startup. There is no automatic clean, `ddl-auto=create/update/create-drop`, automatic baseline or automatic repair. Fix the release/migration deliberately; never edit applied migration files to make deployment pass. Tests cover clean installs and each V1–V12 baseline upgraded to V13. A migration failure is not a reason to delete the database.
 
 Graceful shutdown gives each Spring shutdown phase 30 seconds and scheduled tasks up to 20 seconds to finish. Compose gives the API 75 seconds before force-killing it; the JVM receives SIGTERM directly. Actual completion still depends on workload and external failures. Healthchecks report unhealthy; Compose does not automatically restart an unhealthy-but-running container, and its restart policy is not an alerting system. This single-instance stop/start procedure has an availability gap; route a maintenance response at the proxy during upgrades if needed. [Spring Boot graceful shutdown](https://docs.spring.io/spring-boot/3.5/reference/web/graceful-shutdown.html) describes the server lifecycle.
 
@@ -152,7 +152,7 @@ The restored objects belong to the new application role; Flyway validates the re
 
 - [ ] Both services healthy; API runs as UID 10001 with read-only root, DB has no host port and API binds loopback only.
 - [ ] Readiness and liveness return 200 internally; root/probes reveal no database/component details. An unhealthy DB causes readiness to fail without making liveness depend on DB.
-- [ ] Flyway is at the expected version (currently V12), validates checksums and preserves pre-release rows; no test accounts/demo products were seeded.
+- [ ] Flyway is at the expected version (currently V13), validates checksums and preserves pre-release rows; no test accounts/demo products were seeded.
 - [ ] HTTPS has a trusted, correctly named, renewable certificate; HTTP redirects, backend ports are inaccessible externally and Swagger/Actuator are blocked by Nginx.
 - [ ] Anonymous protected requests return 401; CUSTOMER cannot manage inventory/read another owner's order; ADMIN login works and bootstrap is now disabled/cleared.
 - [ ] With operator-approved disposable data, create an order, retry its idempotency key and verify one order/deduction; confirm/ship/deliver and inspect histories. Use an Idempotency-Key for restock/adjustment retries; unkeyed calls can apply stock changes again.

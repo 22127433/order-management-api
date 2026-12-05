@@ -11,6 +11,35 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class ProductMetadataTest {
     @Test
+    void metadataRevisionAdvancesOnlyForSuccessfulMetadataWrites() {
+        Product product = new Product("Original", null, BigDecimal.ONE, 10);
+        assertThat(product.getMetadataRevision()).isZero();
+        product.deductStock(1);
+        product.restoreStock(1);
+        product.adjustStock(1);
+        product.changeAvailability(false);
+        product.ensureMetadataRevision(0L);
+        product.ensureMetadataRevision(null);
+        product.updateMetadata("Changed", null, BigDecimal.TEN);
+        assertThat(product.getMetadataRevision()).isEqualTo(1);
+        assertThatThrownBy(() -> product.ensureMetadataRevision(0L))
+                .isInstanceOf(com.example.ordermanagement.common.ConflictException.class);
+        assertThatThrownBy(() -> product.updateMetadata("", null, BigDecimal.ONE)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(product.getMetadataRevision()).isEqualTo(1);
+        assertThat(product.getName()).isEqualTo("Changed");
+    }
+
+    @Test
+    void revisionOverflowIsRejectedBeforeMetadataChanges() {
+        Product product = new Product("Original", null, BigDecimal.ONE, 10);
+        org.springframework.test.util.ReflectionTestUtils.setField(product, "metadataRevision", Long.MAX_VALUE);
+        assertThatThrownBy(() -> product.updateMetadata("Changed", null, BigDecimal.TEN))
+                .isInstanceOf(com.example.ordermanagement.common.ConflictException.class);
+        assertThat(product.getName()).isEqualTo("Original");
+        assertThat(product.getMetadataRevision()).isEqualTo(Long.MAX_VALUE);
+    }
+
+    @Test
     void constructorUsesMetadataNormalizationAndKeepsInitialStock() {
         Product product = new Product(" Keyboard ", null, BigDecimal.ONE, 10);
         assertThat(product.getName()).isEqualTo("Keyboard");

@@ -47,7 +47,7 @@ For a quick walkthrough, read the lifecycle and transaction sections below, run 
 | Language / build | Java 21, Maven 3.9.11 via Maven Wrapper |
 | Application | Spring Boot 3.5.16, Spring Web / MVC |
 | Persistence | Spring Data JPA, Hibernate, Spring JDBC for key arbitration and report aggregates |
-| Database / migrations | PostgreSQL 17, Flyway V1-V12 |
+| Database / migrations | PostgreSQL 17, Flyway V1-V13 |
 | Authentication | Spring Security 6.5.11, OAuth2 Resource Server / JOSE, Nimbus JWT |
 | Password storage | Spring BCryptPasswordEncoder, cost 12 |
 | Validation | Jakarta Validation and service guards |
@@ -113,7 +113,7 @@ erDiagram
 | Table | Key fields and constraints |
 | --- | --- |
 | `app_users` | Identity ID, unique normalized email, 60-character BCrypt hash, CUSTOMER/ADMIN role, created_at |
-| `products` | Name/description, NUMERIC(19,2) price, nonnegative INTEGER stock, NOT NULL active BOOLEAN DEFAULT TRUE |
+| `products` | Name/description, NUMERIC(19,2) price, nonnegative INTEGER stock, active BOOLEAN DEFAULT TRUE, metadata_revision BIGINT DEFAULT 0 |
 | `customer_orders` | Status CHECK, NUMERIC(25,2) total, created_at, nullable legacy user_id FK |
 | `order_items` | Order/product FKs, positive quantity, price/subtotal snapshots; unique (order_id, product_id) |
 | `stock_movements` | Signed delta, stock before/after, type, optional order/reason, timestamp; balance/type CHECKs |
@@ -173,19 +173,23 @@ Customer lookups use `findByIdAndUserId`; another customer's order and an absent
 
 ### Product metadata updates
 
-POST `/api/products` keeps `ProductRequest` with required initial `stockQuantity`. PUT `/api/products/{id}` uses `UpdateProductRequest` with **only name, description and price**. Name and price are required; omitted/null description clears it. Metadata validation is unchanged: nonblank name <=120, optional description <=2000, price >=0.01 with at most 12 integer/2 fractional digits.
+POST `/api/products` keeps `ProductRequest` with required initial `stockQuantity`. PUT `/api/products/{id}` uses `UpdateProductRequest` with **name, description and price**, plus optional `expectedMetadataRevision`. Name and price are required; omitted/null description clears it. Metadata validation is unchanged: nonblank name <=120, optional description <=2000, price >=0.01 with at most 12 integer/2 fractional digits.
 
 ```http
 PUT /api/products/1
 Authorization: Bearer <ADMIN_ACCESS_TOKEN>
 Content-Type: application/json
 
-{"name":"Mechanical Keyboard","description":"Updated USB keyboard","price":64.90}
+{"name":"Mechanical Keyboard","description":"Updated USB keyboard","price":64.90,"expectedMetadataRevision":0}
 ```
 
 200 returns the complete `ProductResponse`, including the current `stockQuantity` and `active` flag. Both are preserved by PUT. This intentionally replaces the old contract: **remove stockQuantity from PUT bodies**. Sending it now returns **400**, even if equal to current stock, under the existing `fail-on-unknown-properties=true` rule. `active` is also rejected; use availability PATCH. Use restock for stock additions or adjust-stock for signed corrections. POST still requires stockQuantity and creates INITIAL_STOCK.
 
-ProductService retains its write transaction, ADMIN method authorization, and product-row pessimistic lock. The entity constructor and `updateMetadata` share metadata validation; only the constructor sets initial stock. A metadata edit never writes a client stock value or creates an inventory movement. If an Order/restock changes inventory before a waiting PUT obtains the lock, PUT preserves that latest quantity. Orders that already exist retain their original unit-price/subtotal/total snapshots. Concurrent stale metadata edits still follow the existing last-writer behavior; this refactor does not add ETag/version preconditions. No schema migration or new framework is needed.
+ProductService retains its write transaction, ADMIN method authorization, and product-row pessimistic lock. The constructor and `updateMetadata` share metadata validation; only the constructor sets initial stock. A metadata edit never writes client stock or creates a movement. If an Order/restock changes inventory before a waiting PUT obtains the lock, PUT preserves the latest quantity. Existing orders retain their price snapshots.
+
+V13 adds a nonnegative `metadata_revision` with zero for all existing/new products. Read `metadataRevision` from ProductResponse (or ADMIN listing for inactive products), then send it as `expectedMetadataRevision`. The service compares it **after acquiring the product lock**: a stale token returns 409 without changing metadata. Each successful PUT advances the revision, even if values are unchanged; stock and availability operations do not. Two guarded concurrent edits with the same token have one winner. Revision and metadata roll back together. This is an explicit metadata-only edit token, not JPA `@Version` or an HTTP ETag for the entire product representation.
+
+Omitting/nulling the token preserves unconditional updates for old clients, which can still overwrite stale metadata. To obtain edit-conflict protection, clients must supply the token and reload/review after 409. A lost successful PUT response may also produce 409 on retry; GET/admin listing allows reconciliation. `metadataRevision` itself is response-only; do not send it instead of `expectedMetadataRevision`. [ProductMetadataRevisionIT](src/test/java/com/example/ordermanagement/integration/ProductMetadataRevisionIT.java) checks competing edits, waiting behind an Order, preserved price snapshots and rollback.
 
 ### Product availability
 
@@ -660,7 +664,7 @@ XML reports are generated in `target/surefire-reports` and `target/failsafe-repo
 | CUSTOMER scope, ADMIN legacy orders, summary projection without item queries | [OrderListingIT](src/test/java/com/example/ordermanagement/integration/OrderListingIT.java) |
 | Restock/adjustment, history, overflow, SQL failure rollback, inventory races | [InventoryManagementIT](src/test/java/com/example/ordermanagement/integration/InventoryManagementIT.java) |
 | Status creation/transitions, actor/reason, ownership, SQL rollback in both directions, idempotent replay and controlled transition races | [OrderStatusHistoryIT](src/test/java/com/example/ordermanagement/integration/OrderStatusHistoryIT.java) |
-| Empty database and each V1-V11 baseline upgraded to V12; preserved data and USER attribution, no invented history/accounts | [MigrationCompatibilityIT](src/test/java/com/example/ordermanagement/integration/MigrationCompatibilityIT.java) |
+| Empty database and each V1-V12 baseline upgraded to V13; preserved data and USER attribution, no invented history/accounts | [MigrationCompatibilityIT](src/test/java/com/example/ordermanagement/integration/MigrationCompatibilityIT.java) |
 | Fixed-clock deadlines, repeated execution, multi-batch failures/retry, SQL rollback, confirmation/cancel/scheduler races and expiration index plan | [OrderExpirationIT](src/test/java/com/example/ordermanagement/integration/OrderExpirationIT.java) |
 | ADMIN scalar aggregates, empty data, snapshots, UTC/calendar boundaries, role authorization and exact-SQL EXPLAIN plans | [AdminReportingIT](src/test/java/com/example/ordermanagement/integration/AdminReportingIT.java) |
 | Commit/rollback-safe business logs, replay/cancellation, real bearer metrics permissions, sanitized health/probes and readiness state | [ObservabilityIT](src/test/java/com/example/ordermanagement/integration/ObservabilityIT.java) |
@@ -677,6 +681,8 @@ Current production tooling verification on **29 November 2026** built `order-man
 ### CI evidence and coverage
 
 `./mvnw clean verify -Pintegration` also generates JaCoCo HTML/XML reports in `target/site/jacoco/` using unit/MVC and integration executions. The integration profile enforces bundle-level **90% line / 80% branch** coverage. The first measured baseline on 5 December 2026, before the inventory retry/reconciliation extensions, passed all 814 cases with 1012/1029 lines and 460/514 branches covered. These are executed-code metrics, not proof of correctness; unit-only Docker builds do not apply this combined-suite gate.
+
+For a focused integration run, use e.g. `./mvnw verify -Pintegration -Dtest=ProductMetadataTest -Dit.test=ProductMetadataRevisionIT -Dcoverage.skip=true`. This skips only the full-suite coverage gate, not instrumentation, test execution or test failures. Always run a final **clean full verify without that override**; partial/stale execution data cannot establish full-suite coverage.
 
 GitHub Actions retains coverage and sanitized JUnit reports for 14 days, including on test failure. `python3 scripts/export-test-reports.py` exports test names, outcomes and timings while removing JVM properties, logs and exception text; do not upload raw logs or environment dumps. The dependency-review PR job rejects newly introduced high/critical advisories; it is not a full audit of existing dependencies. Dependabot proposes weekly Maven, Docker and Actions updates, which must pass the normal verification workflow before merging.
 
@@ -697,7 +703,7 @@ GitHub Actions retains coverage and sanitized JUnit reports for 14 days, includi
 - **Retry retention:** Order and inventory receipts have no expiry/cleanup. Unkeyed restock and adjustment can apply changes again; reconcile uncertain unkeyed successes before retrying. Keyed inventory retries return their original product snapshot. A live stalled transaction has no application lease takeover; the five-second lock timeout limits waiters, not total transaction duration.
 - **Stock reservations:** CREATED orders hold deducted stock until fulfillment or manual/automatic cancellation. Expiration is a scheduled soft deadline, not a payment timeout/SLA. If inventory has since been increased to capacity, cancellation fails for overflow and leaves order/stock/history unchanged; the scheduler retries and logs the failure, but operator intervention is needed to free capacity. Multiple instances can repeat scans; there is no task leadership or operational alerting system.
 - **Audit scope:** No backfill for legacy stock or pre-V9 order status events; stock movements have no actor-user field, and availability changes have no audit history. Order status events record their authenticated USER actor or SYSTEM expiration attribution and optional reason. Immutability is enforced through application mapping/API, not against direct database administrators. Legacy orders/receipts retain nullable ownership as documented.
-- **Concurrency and scale:** Metadata edits use the product lock but have no @Version/ETag to detect stale edit intent. Page size/offset bounds do not make large offsets cheap. Name substring search has no trigram index; order filters may need composite indexes after representative EXPLAIN measurements. Controlled lock-race tests are not exhaustive stress tests or throughput benchmarks.
+- **Concurrency and scale:** Metadata edits detect stale intent only when expectedMetadataRevision is supplied; legacy unconditional edits can overwrite it. Page size/offset bounds do not make large offsets cheap. Name substring search has no trigram index; order filters may need composite indexes after representative EXPLAIN measurements. Controlled lock-race tests are not exhaustive stress tests or throughput benchmarks.
 - **Business scope:** No payment, currency conversion, tax/discount calculation, carrier integration, frontend, or distributed transaction. Monetary values use a single implicit currency; production currency rules are not modeled.
 - **Reporting scope:** Sales use UTC creation-date cohorts and current DELIVERED status, not payment or delivery dates and not historical as-of statuses. Past cohorts can change with fulfillment. Manual summaries cannot reconstruct pre-journal stock. Date/result bounds do not guarantee query latency for arbitrarily large datasets; reports execute on the primary PostgreSQL database with no warehouse or cache.
 - **Observability scope:** Logs are best-effort diagnostics after commit; database journals provide durable history. MDC covers the synchronous servlet request, with no automatic cross-thread propagation. Metrics reset on restart; no external log storage, retention, alerting or distributed traces are provided. Safe failure logs intentionally exclude exception messages/causes and may require sanitized reproduction for deeper diagnostics.

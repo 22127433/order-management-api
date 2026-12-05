@@ -32,17 +32,34 @@ public class Product {
     @Column(nullable = false)
     private boolean active = true;
 
+    @Column(nullable = false)
+    private long metadataRevision;
+
     protected Product() { }
 
     public Product(String name, String description, BigDecimal price, int stockQuantity) {
         if (stockQuantity < 0) {
             throw new IllegalArgumentException("Invalid product data");
         }
-        updateMetadata(name, description, price);
+        applyMetadata(name, description, price);
         this.stockQuantity = stockQuantity;
     }
 
     public void updateMetadata(String name, String description, BigDecimal price) {
+        if (metadataRevision == Long.MAX_VALUE) {
+            throw new ConflictException("Product metadata revision limit reached");
+        }
+        applyMetadata(name, description, price);
+        metadataRevision++;
+    }
+
+    public void ensureMetadataRevision(Long expected) {
+        if (expected != null && expected != metadataRevision) {
+            throw new ConflictException("Product metadata changed; reload the product before editing");
+        }
+    }
+
+    private void applyMetadata(String name, String description, BigDecimal price) {
         if (name == null || name.isBlank() || name.length() > 120
                 || (description != null && description.length() > 2000)
                 || price == null || price.signum() <= 0 || price.precision() - price.scale() > 12) {
@@ -115,4 +132,5 @@ public class Product {
     public BigDecimal getPrice() { return price; }
     public int getStockQuantity() { return stockQuantity; }
     public boolean isActive() { return active; }
+    public long getMetadataRevision() { return metadataRevision; }
 }

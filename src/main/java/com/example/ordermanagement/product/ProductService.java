@@ -81,6 +81,7 @@ public class ProductService {
     @PreAuthorize("hasRole('ADMIN')")
     public ProductResponse update(Long id, UpdateProductRequest request) {
         Product product = findForUpdate(id);
+        product.ensureMetadataRevision(request.expectedMetadataRevision());
         product.updateMetadata(request.name(), request.description(), request.price());
         return ProductResponse.from(product);
     }

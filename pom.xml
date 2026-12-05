@@ -18,6 +18,7 @@
         <java.version>21</java.version>
         <springdoc.version>2.10.0</springdoc.version>
         <jacoco.version>0.8.14</jacoco.version>
+        <coverage.skip>false</coverage.skip>
     </properties>
     <dependencies>
         <dependency>
@@ -119,6 +120,7 @@
                                 <id>coverage-check</id>
                                 <goals><goal>check</goal></goals>
                                 <configuration>
+                                    <skip>${coverage.skip}</skip>
                                     <rules>
                                         <rule>
                                             <element>BUNDLE</element>

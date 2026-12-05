@@ -21,6 +21,17 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers
 class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProperties {
     @Test
+    void metadataEditTokenIsOptionalNonnegativeAndResponseRevisionIsDocumented() {
+        JsonNode spec = specification();
+        JsonNode request = spec.at("/components/schemas/UpdateProductRequest");
+        assertThat(request.path("required").toString()).doesNotContain("expectedMetadataRevision");
+        assertThat(request.at("/properties/expectedMetadataRevision/minimum").asLong()).isZero();
+        assertThat(spec.at("/components/schemas/ProductResponse/properties/metadataRevision/type").asText()).isEqualTo("integer");
+        assertThat(spec.path("paths").path("/api/products/{id}").path("put").path("description").asText())
+                .contains("expectedMetadataRevision", "409", "legacy");
+    }
+
+    @Test
     void inventoryOperationsDocumentOptionalKeysAndReplayHeaders() {
         JsonNode spec = specification();
         for (String suffix : List.of("restock", "adjust-stock")) {
@@ -177,7 +188,7 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
         JsonNode schemas = spec.at("/components/schemas");
         assertThat(schemas.path("ProductRequest").path("required").toString()).contains("stockQuantity");
         JsonNode metadata = schemas.path("UpdateProductRequest");
-        assertThat(metadata.path("properties").size()).isEqualTo(3);
+        assertThat(metadata.path("properties").size()).isEqualTo(4);
         assertThat(metadata.path("properties").has("stockQuantity")).isFalse();
         assertThat(metadata.path("properties").has("active")).isFalse();
         assertThat(metadata.path("required").toString()).contains("name", "price").doesNotContain("stockQuantity");

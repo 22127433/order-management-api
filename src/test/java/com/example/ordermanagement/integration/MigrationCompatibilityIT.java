@@ -32,9 +32,9 @@ class MigrationCompatibilityIT {
         String schema = "fresh_install";
         try {
             Flyway flyway = flyway(schema, null);
-            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(12);
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(13);
             flyway.validate();
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("12");
+            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("13");
             for (String table : List.of("app_users", "products", "customer_orders", "order_items", "stock_movements", "order_idempotency", "order_status_history", "inventory_idempotency")) {
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM " + schema + "." + table, Long.class)).as(table).isZero();
             }
@@ -45,8 +45,8 @@ class MigrationCompatibilityIT {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11})
-    void upgradesEveryV1ThroughV11BaselineWithoutRewritingExistingBusinessData(int baseline) {
+    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12})
+    void upgradesEveryV1ThroughV12BaselineWithoutRewritingExistingBusinessData(int baseline) {
         String schema = "upgrade_v" + baseline;
         try {
             assertThat(flyway(schema, Integer.toString(baseline)).migrate().migrationsExecuted).isEqualTo(baseline);
@@ -71,6 +71,10 @@ class MigrationCompatibilityIT {
                                 + (baseline >= 6 ? ",user_id" : "") + ") VALUES ('legacy-key','v1|1:3;',1,?" + (baseline >= 6 ? ",1" : "") + ")",
                         "{\"id\":1,\"status\":\"CREATED\",\"totalAmount\":29.97}");
             }
+            if (baseline >= 12) {
+                jdbc.execute("INSERT INTO " + schema + ".inventory_idempotency(user_id,idempotency_key,request_payload,product_id,response_body) VALUES (1,'legacy-inventory','{}',1,'{\"id\":1}')");
+            }
+            var inventoryReceiptsBefore = baseline >= 12 ? jdbc.queryForList("SELECT * FROM " + schema + ".inventory_idempotency") : List.of();
             var productBefore = jdbc.queryForList("SELECT id,name,description,price,stock_quantity FROM " + schema + ".products");
             var orderBefore = jdbc.queryForList("SELECT id,status,total_amount,created_at FROM " + schema + ".customer_orders");
             var itemsBefore = jdbc.queryForList("SELECT * FROM " + schema + ".order_items");
@@ -81,9 +85,9 @@ class MigrationCompatibilityIT {
             var historyBefore = baseline >= 9 ? jdbc.queryForList("SELECT " + historyColumns + " FROM " + schema + ".order_status_history") : List.of();
 
             Flyway upgrade = flyway(schema, null);
-            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(12 - baseline);
+            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(13 - baseline);
             upgrade.validate();
-            assertThat(upgrade.info().current().getVersion().getVersion()).isEqualTo("12");
+            assertThat(upgrade.info().current().getVersion().getVersion()).isEqualTo("13");
             assertThat(jdbc.queryForList("SELECT id,name,description,price,stock_quantity FROM " + schema + ".products")).isEqualTo(productBefore);
             assertThat(jdbc.queryForList("SELECT id,status,total_amount,created_at FROM " + schema + ".customer_orders")).isEqualTo(orderBefore);
             assertThat(jdbc.queryForList("SELECT * FROM " + schema + ".order_items")).isEqualTo(itemsBefore);
@@ -101,6 +105,8 @@ class MigrationCompatibilityIT {
             if (baseline >= 5) {
                 assertThat(jdbc.queryForObject("SELECT user_id FROM " + schema + ".order_idempotency", Long.class)).isEqualTo(baseline >= 6 ? 1L : null);
             }
+            assertThat(jdbc.queryForObject("SELECT metadata_revision FROM " + schema + ".products", Long.class)).isZero();
+            assertThat(jdbc.queryForList("SELECT * FROM " + schema + ".inventory_idempotency")).isEqualTo(inventoryReceiptsBefore);
             assertThat(upgrade.migrate().migrationsExecuted).isZero();
         } finally { jdbc.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE"); }
     }

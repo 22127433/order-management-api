@@ -845,3 +845,22 @@ Idempotency-Key: {{adjustmentRetryKey}}
 Content-Type: application/json
 
 {"delta":-1,"reason":"Damaged item retry demo"}
+
+### 144. Read current product metadataRevision before editing (active products)
+# @name readMetadataRevision
+GET {{baseUrl}}/api/products/{{keyboardId}}
+
+### 145. Guarded metadata edit -> 200 and incremented metadataRevision
+# Read 144 first. For inactive products get the token from the ADMIN catalog instead.
+PUT {{baseUrl}}/api/products/{{keyboardId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"name":"Reviewed keyboard","description":"Guarded edit demo","price":64.90,"expectedMetadataRevision":{{readMetadataRevision.response.body.$.metadataRevision}}}
+
+### 146. Reuse the old token without re-reading 144 -> 409, metadata unchanged
+PUT {{baseUrl}}/api/products/{{keyboardId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"name":"Stale overwrite","description":null,"price":65.90,"expectedMetadataRevision":{{readMetadataRevision.response.body.$.metadataRevision}}}

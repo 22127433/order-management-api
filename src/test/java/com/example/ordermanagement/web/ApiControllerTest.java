@@ -7,6 +7,7 @@ import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.context.annotation.Import;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -51,6 +52,20 @@ import org.springframework.test.web.servlet.MockMvc;
 @Import(SecurityConfig.class)
 @WithMockUser(username = "1", roles = "ADMIN")
 class ApiControllerTest {
+    @Test
+    void metadataRevisionIsValidatedAndPassedToService() throws Exception {
+        mvc.perform(put("/api/products/1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Product\",\"price\":1,\"expectedMetadataRevision\":-1}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(productService);
+        when(productService.update(eq(1L), any())).thenReturn(
+                new ProductResponse(1L, "Product", null, BigDecimal.ONE, 10, true, 1));
+        mvc.perform(put("/api/products/1").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Product\",\"price\":1,\"expectedMetadataRevision\":0}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.metadataRevision").value(1));
+        verify(productService).update(1L, new UpdateProductRequest("Product", null, BigDecimal.ONE, 0L));
+    }
+
     @MockitoBean private JwtDecoder jwtDecoder;
     @MockitoBean private com.example.ordermanagement.inventory.IdempotentInventoryService inventory;
     @MockitoBean private UserRepository users;
