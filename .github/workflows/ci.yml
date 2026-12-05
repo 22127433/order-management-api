@@ -22,6 +22,21 @@ jobs:
         run: docker info > /dev/null
       - name: Unit, MVC, security, PostgreSQL, OpenAPI, observability and V1-V10 upgrades
         run: ./mvnw -B -ntp verify -Pintegration
+      - name: Prepare safe test reports
+        if: always()
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+          python3 scripts/export-test-reports.py
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-and-coverage-reports
+          path: |
+            target/public-test-reports/
+            target/site/jacoco/
+          retention-days: 14
+          if-no-files-found: warn
       - uses: docker/setup-buildx-action@v3
       - name: Build release image without publishing
         uses: docker/build-push-action@v6
@@ -35,3 +50,13 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Production Compose, migration, persistence and backup smoke tests
         run: sh scripts/smoke-production.sh order-management-api:ci
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high

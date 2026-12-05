@@ -3,6 +3,8 @@ target/
 .cache/
 *.class
 *.log
+__pycache__/
+*.py[cod]
 backups/
 *.dump
 *.dump.tmp

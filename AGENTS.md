@@ -28,7 +28,7 @@ Keep stock changes and their histories atomic. Preserve pessimistic locks: exist
 
 ## Testing Guidelines
 
-Use JUnit 5, Mockito, AssertJ, MockMvc, and PostgreSQL Testcontainers. Name unit/MVC classes `*Test` and integration classes `*IT`; use descriptive method names. Cover changed validation, authorization, rollback, and concurrency behavior. Mock repository tests cannot prove database locking. No coverage threshold is configured. Report actual commands and results, including unavailable checks.
+Use JUnit 5, Mockito, AssertJ, MockMvc, and PostgreSQL Testcontainers. Name unit/MVC classes `*Test` and integration classes `*IT`; use descriptive method names. Cover changed validation, authorization, rollback, and concurrency behavior. Mock repository tests cannot prove database locking. The integration profile requires 90% line/80% branch coverage. Report actual commands and results, including unavailable checks.
 
 ## Commit & Pull Request Guidelines
 
