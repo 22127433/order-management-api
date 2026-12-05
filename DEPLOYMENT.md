@@ -93,6 +93,14 @@ The sample redirects HTTP to a fixed HTTPS host, permits TLS 1.2/1.3, sets HSTS 
 
 This repository does not issue certificates, configure DNS/firewalls, enforce rate limits or provide a zero-downtime load balancer. Docker's published-port/firewall behavior must be checked on the actual host, not inferred from a desktop test.
 
+### Authentication rate limiting
+
+The shipped Nginx include limits `/api/auth/` to an average **one request/second per TCP peer**, with a shared burst allowance of five for login and registration. Excess calls return JSON with status **429** and `Retry-After: 1`. The allowance recovers automatically; catalog requests use no such limit. Limits apply at the proxy, not to requests made directly to the loopback API. Keep the API port private.
+
+The key uses `$binary_remote_addr`, not a client-supplied forwarding header. People sharing a NAT share the allowance. If another trusted proxy is added, configure trusted real-IP handling deliberately; never trust arbitrary `X-Forwarded-For`. This is basic per-IP throttling, not account lockout or complete distributed-abuse protection. Tune thresholds against legitimate traffic and protect Nginx error logs.
+
+Run `python3 scripts/check-auth-rate-limit.py` (Windows: `py -3 ...`) with Docker and OpenSSL. It creates disposable containers/certificates, publishes only a random loopback TLS port, and tests normal requests, 429/Retry-After, shared allowance, spoof resistance, recovery, catalog access and management-route blocking against the actual proxy config. The dummy upstream has no accounts or database. Cleanup removes only its own containers/network.
+
 ## Secrets and operational configuration
 
 `.env.example` contains empty secret placeholders only. Protect the real `.env` with mode 0600 and a non-world-writable parent directory; `.env*`, credential/key files and backup archives are excluded from Git/build context. Do not run `docker compose config` without `--quiet` or publish full `docker inspect`/environment output: container environment values are readable by host root/Docker administrators. Environment variables are the baseline here, not a secret vault. Use a protected operator secret store and limit Docker-group access; a future file-based/managed secret integration must be configured and tested explicitly.

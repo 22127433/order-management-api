@@ -50,6 +50,8 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Production Compose, migration, persistence and backup smoke tests
         run: sh scripts/smoke-production.sh order-management-api:ci
+      - name: Authentication proxy rate-limit smoke test
+        run: python3 scripts/check-auth-rate-limit.py
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
