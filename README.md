@@ -58,6 +58,8 @@ For a quick walkthrough, read the lifecycle and transaction sections below, run 
 
 Spring Boot manages security/Nimbus dependency versions in [pom.xml](pom.xml). springdoc is pinned using its [Boot 3.5 compatibility matrix](https://springdoc.org/v2/#what-is-the-compatibility-matrix-of-springdoc-openapi-with-spring-boot). JWT parsing, MAC verification, expiry checks, and password hashing use maintained libraries, not custom cryptographic implementations.
 
+Compatible maintenance overrides for Jackson, Tomcat, PostgreSQL JDBC, Log4j and Apache Commons are recorded in [SECURITY_REVIEW.md](SECURITY_REVIEW.md). A dated OSV review still identifies three Spring Framework advisory matches; no corresponding view/SSE/HTML-error flow is implemented, but this is not a zero-CVE claim. A supported framework major upgrade remains a separate maintenance task before internet-facing deployment.
+
 ## Features
 
 - Product CRUD with protected writes; case-insensitive name search, inclusive price filtering, stock filtering, sorting, and database pagination.

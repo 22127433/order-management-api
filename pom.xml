@@ -19,6 +19,12 @@
         <springdoc.version>2.10.0</springdoc.version>
         <jacoco.version>0.8.14</jacoco.version>
         <coverage.skip>false</coverage.skip>
+        <!-- Compatible maintenance overrides; see SECURITY_REVIEW.md for advisory scope and remaining Spring findings. -->
+        <jackson-bom.version>2.21.9</jackson-bom.version>
+        <tomcat.version>10.1.62</tomcat.version>
+        <postgresql.version>42.7.15</postgresql.version>
+        <commons-lang3.version>3.22.0</commons-lang3.version>
+        <log4j2.version>2.26.1</log4j2.version>
     </properties>
     <dependencies>
         <dependency>
@@ -84,6 +90,16 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+    <dependencyManagement>
+        <dependencies>
+            <!-- Testcontainers/docker-java's archive helper; not exposed as an application API. -->
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-compress</artifactId>
+                <version>1.28.0</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
     <build>
         <plugins>
             <plugin>
