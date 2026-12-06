@@ -38,7 +38,7 @@ jobs:
             target/site/jacoco/
           retention-days: 14
           if-no-files-found: warn
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build release image without publishing
         uses: docker/build-push-action@v6
         with:
