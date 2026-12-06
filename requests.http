@@ -864,3 +864,15 @@ Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {"name":"Stale overwrite","description":null,"price":65.90,"expectedMetadataRevision":{{readMetadataRevision.response.body.$.metadataRevision}}}
+
+### 147. ADMIN stock reconciliation -> 200 CONSISTENT/INCOMPLETE_HISTORY/INCONSISTENT; no repair
+GET {{baseUrl}}/api/products/{{keyboardId}}/stock-reconciliation
+Authorization: Bearer {{adminToken}}
+
+### 148. CUSTOMER cannot inspect reconciliation -> 403
+GET {{baseUrl}}/api/products/{{keyboardId}}/stock-reconciliation
+Authorization: Bearer {{customerToken}}
+
+### 149. Invalid reconciliation product ID -> 400
+GET {{baseUrl}}/api/products/0/stock-reconciliation
+Authorization: Bearer {{adminToken}}

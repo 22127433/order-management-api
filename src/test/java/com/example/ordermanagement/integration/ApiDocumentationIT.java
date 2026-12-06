@@ -79,13 +79,13 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
         assertThat(spec.path("openapi").asText()).startsWith("3.0.");
         assertThat(spec.at("/info/title").asText()).isEqualTo("Order Management API");
         for (String path : List.of("/api/auth/register", "/api/auth/login", "/api/products", "/api/products/{id}", "/api/products/{id}/restock",
-                "/api/products/{id}/stock-movements", "/api/products/{id}/adjust-stock", "/api/products/{id}/availability", "/api/admin/products", "/api/orders", "/api/orders/{id}",
+                "/api/products/{id}/stock-movements", "/api/products/{id}/stock-reconciliation", "/api/products/{id}/adjust-stock", "/api/products/{id}/availability", "/api/admin/products", "/api/orders", "/api/orders/{id}",
                 "/api/orders/{id}/confirm", "/api/orders/{id}/ship", "/api/orders/{id}/deliver", "/api/orders/{id}/cancel",
                 "/api/orders/{id}/status-history", "/api/admin/reports/sales/summary", "/api/admin/reports/sales/daily",
                 "/api/admin/reports/sales/top-products", "/api/admin/reports/inventory/low-stock", "/api/admin/reports/inventory/adjustments")) {
             assertThat(spec.path("paths").has(path)).as(path).isTrue();
         }
-        assertThat(spec.path("paths").size()).isEqualTo(21);
+        assertThat(spec.path("paths").size()).isEqualTo(22);
         int operations = 0;
         for (JsonNode path : spec.path("paths")) {
             for (JsonNode operation : path) {
@@ -97,7 +97,7 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
                 }
             }
         }
-        assertThat(operations).isEqualTo(25);
+        assertThat(operations).isEqualTo(26);
         assertReferencesResolve(spec, spec);
     }
 
@@ -318,6 +318,7 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
                 post /api/products/{id}/restock 200 RestockRequest ProductResponse ADMIN false
                 post /api/products/{id}/adjust-stock 200 AdjustStockRequest ProductResponse ADMIN false
                 get /api/products/{id}/stock-movements 200 - StockMovementResponse ADMIN true
+                get /api/products/{id}/stock-reconciliation 200 - StockReconciliationResponse ADMIN false
                 post /api/orders 201 CreateOrderRequest OrderResponse CUSTOMER false
                 get /api/orders 200 - OrderSummaryResponse CUSTOMER true
                 get /api/orders/{id} 200 - OrderResponse CUSTOMER false

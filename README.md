@@ -155,6 +155,7 @@ Base URL: `http://localhost:8080`. JSON bodies. Supply `Authorization: Bearer <a
 | PATCH | `/api/products/{id}/availability` | ADMIN; set active, no stock change | 200 |
 | GET | `/api/admin/products` | ADMIN; active/inactive catalog | 200, page |
 | GET | `/api/products/{id}/stock-movements` | ADMIN | 200, page |
+| GET | `/api/products/{id}/stock-reconciliation` | ADMIN | 200, diagnostic summary |
 | POST | `/api/orders` | CUSTOMER or ADMIN; owner from principal | 201, or 200 replay |
 | GET | `/api/orders` | CUSTOMER: own orders; ADMIN: all, including legacy | 200, summary page |
 | GET | `/api/orders/{id}` | CUSTOMER owner or ADMIN | 200 |
@@ -420,6 +421,26 @@ First success and replay both return **200** to preserve the existing update con
 [IdempotentInventoryService](src/main/java/com/example/ordermanagement/inventory/IdempotentInventoryService.java) claims the V12 `inventory_idempotency` primary key `(user_id,idempotency_key)` before entering the existing ProductService transaction/product lock. JdbcTemplate and JPA share one READ COMMITTED transaction: receipt, stock and movement commit or roll back together. A conflicting insert waits; a separate SELECT reads the committed snapshot. A rolled-back owner releases its claim so a waiter can execute. A deferred constraint trigger forbids an incomplete receipt at commit. Missing products still return 404; failures do not consume the key. The existing lock timeout maps excessive waits to 409; retry the same key/payload. Receipts are retained indefinitely, without lease takeover or a universal exactly-once guarantee. The product FK index supports reference checks at deletion and costs one index entry per completed receipt.
 
 Example: add `Idempotency-Key: delivery-<fresh-uuid>` to a restock request, send it twice, then verify a single MANUAL_RESTOCK movement. [InventoryIdempotencyIT](src/test/java/com/example/ordermanagement/integration/InventoryIdempotencyIT.java) proves commit/rollback arbitration, failed-write rollback, payload conflicts and ADMIN scoping on PostgreSQL.
+
+### Read-only inventory reconciliation
+
+ADMIN can call `GET /api/products/{id}/stock-reconciliation`, including for inactive products. One SQL statement reads current stock and aggregates the journal at the same PostgreSQL MVCC snapshot, so a concurrent writer is seen before or after its atomic commit, not halfway through it. No entities/history collections are loaded for Java-side aggregation and no writer locks are acquired.
+
+The query orders movements by recording ID, using SQL `lag` to compare adjacent before/after values, BIGINT arithmetic for each delta, and an aggregate for the latest stock. ID order avoids relying on wall-clock timestamps. The response includes `movementCount`, `hasInitialStock`, `chainBreaks`, `invalidBalances`, `lastRecordedStock`, `matchesCurrentStock` and a diagnostic status:
+
+- `CONSISTENT`: opening INITIAL_STOCK exists and all checks match.
+- `INCOMPLETE_HISTORY`: no opening entry/history and no detected mismatch; legacy inventory is not assumed to have started at zero.
+- `INCONSISTENT`: a chain, balance or current-stock mismatch was detected, even if opening history is incomplete.
+
+No history means null `lastRecordedStock` and `matchesCurrentStock`. All diagnostic statuses return **200**; 401/403 protect access and missing products return 404. There is no repair endpoint, automatic adjustment or historical backfill. This does not prove resistance to a database administrator fabricating/deleting a valid-looking chain, nor detect every possible missing zero-net pair of movements.
+
+For a new product with stock 10 and its opening movement:
+
+```json
+{"productId":1,"currentStock":10,"movementCount":1,"hasInitialStock":true,"chainBreaks":0,"invalidBalances":0,"lastRecordedStock":10,"matchesCurrentStock":true,"status":"CONSISTENT"}
+```
+
+[StockReconciliationIT](src/test/java/com/example/ordermanagement/integration/StockReconciliationIT.java) checks legacy/partial history, clock-independent recording order, deliberate inconsistencies, no repair, authorization, concurrent commit/rollback snapshots and a 10,001-entry fixture. Its `EXPLAIN (ANALYZE, BUFFERS)` is written to `target/inventory-reconciliation-explain.txt`. The existing product/time index can narrow by product, but ordering by ID can still require a sort; a long history remains linear/sort work. No additional index is added without representative workload evidence. Fixture plans are not production benchmarks.
 
 ## How to Run
 
