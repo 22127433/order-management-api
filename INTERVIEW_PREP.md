@@ -1,10 +1,10 @@
 # Ôn phỏng vấn Fresher Java Backend — Order Management API
 
-Tài liệu được cập nhật theo source ngày **17/11/2026**, bao gồm Product Search, Order Lifecycle và Inventory Movement History. Mỗi chủ đề đi từ khái niệm, ví dụ đơn giản, đến câu trả lời ngắn khi phỏng vấn. Các liên kết trỏ tới file thật; tên method giúp tìm đúng vị trí. Phân biệt kiến thức chung với tính năng đã triển khai.
+Tài liệu được cập nhật theo source ngày **06/12/2026**, bao gồm Product Search, Order Lifecycle và Inventory Movement History. Mỗi chủ đề đi từ khái niệm, ví dụ đơn giản, đến câu trả lời ngắn khi phỏng vấn. Các liên kết trỏ tới file thật; tên method giúp tìm đúng vị trí. Phân biệt kiến thức chung với tính năng đã triển khai.
 
-Project có CRUD/tìm kiếm/lọc/phân trang Product và vòng đời Order: CREATED → CONFIRMED → SHIPPED → DELIVERED hoặc CREATED → CANCELLED. Stock trừ khi tạo, chỉ hoàn khi hủy từ CREATED. POST tạo Order hỗ trợ Idempotency-Key lưu PostgreSQL; restock chưa có cơ chế này. Đã có đăng ký/đăng nhập JWT, CUSTOMER/ADMIN và ownership của Order qua AppUser; chưa có thanh toán hoặc hồ sơ khách hàng riêng. Căn cứ bảo mật: [AuthService][authservice], [SecurityConfig][securityconfig], [V6][securityschema]. Căn cứ tính năng retry: [IdempotentOrderService][idemservice], [V5][idemschema]. CustomerOrder không phải entity Customer. Căn cứ: [ProductController][pc], [OrderController][oc], [OrderService][os], [OrderStatus][status], [pom.xml][pom].
+Project có CRUD/tìm kiếm/lọc/phân trang Product và vòng đời Order: CREATED → CONFIRMED → SHIPPED → DELIVERED hoặc CREATED → CANCELLED. Stock trừ khi tạo, chỉ hoàn khi hủy từ CREATED. POST tạo Order hỗ trợ Idempotency-Key lưu PostgreSQL; restock và adjustment cũng có key tùy chọn, scope riêng cho ADMIN qua V12. Đã có đăng ký/đăng nhập JWT, CUSTOMER/ADMIN và ownership của Order qua AppUser; chưa có thanh toán hoặc hồ sơ khách hàng riêng. Căn cứ bảo mật: [AuthService][authservice], [SecurityConfig][securityconfig], [V6][securityschema]. Căn cứ tính năng retry: [IdempotentOrderService][idemservice], [V5][idemschema]. CustomerOrder không phải entity Customer. Căn cứ: [ProductController][pc], [OrderController][oc], [OrderService][os], [OrderStatus][status], [pom.xml][pom].
 
-Kiểm chứng final review ngày **29/11/2026** có **814 lượt pass**: 281 unit, 249 MVC slice, 284 PostgreSQL integration; không failure/error/skip, trên 40 class. Bản ôn nhanh 25 câu nằm ở [INTERVIEW_QA.md](INTERVIEW_QA.md); bằng chứng/giới hạn ở [PORTFOLIO_REVIEW.md](PORTFOLIO_REVIEW.md). Mốc 593 lượt ngày21/11 là lịch sử. Xem [README — Testing](README.md#testing) và XML Surefire/Failsafe local. Mốc 339 lượt ngày 17/11 và 67 lượt trong [REVIEW.md][review] là lịch sử, không dùng thay kết quả mới. Không suy diễn số test thành coverage hay hiệu năng.
+Kiểm chứng full clean ngày **06/12/2026** có **871 lượt pass**: 301 unit, 258 MVC slice, 312 PostgreSQL integration; không failure/error/skip, trên 46 class. Coverage đo bằng JaCoCo là 98,37% line và 90,15% branch; số test không tự chứng minh coverage. Các phần nền tảng/test cũ bên dưới được bổ sung bởi [bản nâng cấp mới](IMPROVEMENTS_2026-12-06.md) và [đánh giá dependency](SECURITY_REVIEW.md). Bản ôn nhanh 25 câu nằm ở [INTERVIEW_QA.md](INTERVIEW_QA.md); bằng chứng/giới hạn ở [PORTFOLIO_REVIEW.md](PORTFOLIO_REVIEW.md). Mốc 593 lượt ngày21/11 là lịch sử. Xem [README — Testing](README.md#testing) và XML Surefire/Failsafe local. Mốc 339 lượt ngày 17/11 và 67 lượt trong [REVIEW.md][review] là lịch sử, không dùng thay kết quả mới. Không suy diễn số test thành coverage hay hiệu năng.
 
 ## Mục lục
 
@@ -219,9 +219,9 @@ ProductSearchQuery kiểm tra filter, page/size và whitelist sort rồi tạo P
 
 **Nền tảng:** Lost update là một lần ghi đè mất kết quả của lần ghi khác. Ví dụ stock=10, A và B cùng đọc 10 rồi cùng ghi 9 sau khi mua 1; thực tế bán 2 nhưng stock còn 9. Chỉ thêm transaction chưa chắc loại bỏ lỗi đọc–sửa–ghi này. Đây là ví dụ giả định khi bỏ khóa, không phải kết quả đã quan sát thấy ở API hiện tại. Điểm bảo vệ thực tế: [ProductRepository.findByIdForUpdate][pr], [OrderService.create][os].
 
-**Trong project:** Create/cancel/restock và metadata PUT cùng lấy product write lock. UpdateProductRequest không có stockQuantity; entity updateMetadata chỉ sửa name/description/price và giữ stock/active. Client gửi stock bị400 thay vì guard so sánh stock409 trước đây. Lock vẫn cần để đọc state mới nhất trước Hibernate flush; metadata chưa có @Version/If-Match nên không nhận đã phát hiện mọi stale edit. Căn cứ: [ProductService.update][ps], [UpdateProductRequest][updaterequest], [Product.updateMetadata][product], [OrderManagementIT][it].
+**Trong project:** Create/cancel/restock và metadata PUT cùng lấy product write lock. UpdateProductRequest không có stockQuantity; entity updateMetadata chỉ sửa name/description/price và giữ stock/active. Client gửi stock bị400 thay vì guard so sánh stock409 trước đây. Lock vẫn cần để đọc state mới nhất trước Hibernate flush; V13 có expectedMetadataRevision tùy chọn, kiểm tra sau lock; không gửi token vẫn là unconditional edit. Đây là revision riêng cho metadata, không phải @Version/If-Match của toàn bộ Product. Căn cứ: [ProductService.update][ps], [UpdateProductRequest][updaterequest], [Product.updateMetadata][product], [OrderManagementIT][it].
 
-**Trả lời ngắn:** “Transaction không tự ngăn lost update. Em khóa product trước khi mua, hủy hoặc restock; ghi movement cùng transaction. PUT dùng UpdateProductRequest chỉ có metadata, không nhận stock; service vẫn lấy product lock trước khi sửa. Em chưa dùng @Version cho metadata, nên không nhận đã giải quyết mọi kiểu stale update.” [ProductService][ps], [OrderService][os], [StockMovement][movement].
+**Trả lời ngắn:** “Transaction không tự ngăn lost update. Em khóa product trước khi mua, hủy hoặc restock; ghi movement cùng transaction. PUT dùng UpdateProductRequest chỉ có metadata, không nhận stock; service vẫn lấy product lock trước khi sửa. Em dùng expectedMetadataRevision để phát hiện stale edit khi client gửi token; stock không tăng token này. Client cũ không gửi vẫn có thể ghi đè metadata.” [ProductService][ps], [OrderService][os], [StockMovement][movement].
 
 ### 3.5. `PESSIMISTIC_WRITE` hoạt động thế nào?
 
@@ -283,7 +283,7 @@ ProductService.create ghi INITIAL_STOCK với before=0, delta=stock ban đầu, 
 
 **Thiết kế database:** product_id luôn có; reference_order_id chỉ có cho deduction/cancellation. FK ON DELETE RESTRICT giữ tham chiếu, không cascade xóa lịch sử. CHECK yêu cầu before/after không âm, before + delta = after bằng BIGINT để tránh overflow khi kiểm tra; sign/order/reason khớp type. Partial unique indexes giới hạn một INITIAL_STOCK/product và một deduction/cancellation/order/product/type. Index (product_id, created_at DESC, id DESC) phục vụ lịch sử theo product, tie ID và hai hướng thời gian. Đây là journal trong một DB, không Kafka hoặc microservices. Căn cứ: [V4][inventoryschema], [StockMovement][movement], [databaseRejectsUnbalancedWrongSignMissingReferenceAndDuplicateMovements][inventoryit].
 
-**Contract hiện tại:** PUT chỉ nhận name/description/price; gửi stockQuantity là unknown field và trả400, kể cả bằng stock hiện tại; dùng POST /api/products/{id}/restock với quantity và reason để nhập thêm. Từ V8, POST /api/products/{id}/adjust-stock cho ADMIN điều chỉnh delta âm/dương khác0, bắt buộc reason. DELETE bị từ chối khi có movement, kể cả opening stock0. Product legacy chưa có order/movement vẫn xóa được. Restock và adjustment thành công lặp lại sẽ thay đổi stock thêm lần nữa vì chưa hỗ trợ idempotency key; hỗ trợ này chỉ áp dụng cho tạo Order. Căn cứ: [ProductService.update/delete/restock/adjustStock][ps], [RestockRequest][restockrequest], [AdjustStockRequest][adjustrequest], [ProductController][pc], [V8][adjustschema].
+**Contract hiện tại:** PUT nhận name/description/price và expectedMetadataRevision tùy chọn; gửi stockQuantity là unknown field và trả400, kể cả bằng stock hiện tại; dùng POST /api/products/{id}/restock với quantity và reason để nhập thêm. Từ V8, POST /api/products/{id}/adjust-stock cho ADMIN điều chỉnh delta âm/dương khác0, bắt buộc reason. DELETE bị từ chối khi có movement, kể cả opening stock0. Product legacy chưa có order/movement vẫn xóa được. Restock và adjustment thành công lặp lại sẽ thay đổi stock thêm lần nữa vì chưa hỗ trợ idempotency key; hỗ trợ này chỉ áp dụng cho tạo Order. Căn cứ: [ProductService.update/delete/restock/adjustStock][ps], [RestockRequest][restockrequest], [AdjustStockRequest][adjustrequest], [ProductController][pc], [V8][adjustschema].
 
 **Không backfill:** V4 không tái dựng giao dịch cũ. Product legacy có thể bắt đầu lịch sử bằng cancellation hoặc deduction; before là số thực lúc thao tác. Không được lấy tổng delta làm stock tuyệt đối nếu thiếu opening entry. createdAt là thời gian tạo movement sau khi lấy stock lock, không phải commit timestamp. Entity @Immutable, không setter/API sửa/xóa; đây không phải ledger chống sửa bằng quyền SQL quản trị. Căn cứ: [StockMovement][movement], [V4][inventoryschema], [legacyOrdersCanCancelWithoutInventingPastMovements][inventoryit], [migrationAddsEmptyJournalWithoutBackfillingV3Data][inventoryit].
 
@@ -518,7 +518,7 @@ Các scenario lifecycle bổ sung trong cùng class:
 
 **Chờ khóa thật:** Hai test overlap cũ kiểm tra overselling và cancel trùng; ba test lifecycle concurrency mới kiểm tra duplicate action, hai chiều confirm–cancel và adjacent actions. Tất cả dùng pg_stat_activity để xác nhận wait trước commit. Reversed-items chỉ là regression scenario; unit inOrder chỉ kiểm tra mock. Căn cứ: [OrderManagementIT][it], [OrderServiceTest][ost].
 
-**Không suy diễn:** 814 lượt gồm 281 unit, 249 MVC slice và 284 PostgreSQL IT; không phải tất cả đều chứng minh database. Không có kết luận mọi interleaving đều không deadlock, 100% coverage hay throughput production. Căn cứ: [README Testing](README.md#testing), [OrderManagementIT][it], [AuthenticationAuthorizationIT][authit], [pom.xml][pom].
+**Không suy diễn:** 871 lượt gồm 301 unit, 258 MVC slice và 312 PostgreSQL IT; không phải tất cả đều chứng minh database. Không có kết luận mọi interleaving đều không deadlock, 100% coverage hay throughput production. Căn cứ: [README Testing](README.md#testing), [OrderManagementIT][it], [AuthenticationAuthorizationIT][authit], [pom.xml][pom].
 
 **Trả lời ngắn:** “Em có unit test cho quyết định nghiệp vụ, nhưng em không dùng mock để kết luận transaction đúng. Hai SQL-failure test kiểm tra rollback với PostgreSQL, và hai overlap test quan sát request thực sự chờ row lock. Đây là bằng chứng cho các kịch bản được test, không phải benchmark hay lời bảo đảm mọi tình huống.” [Integration test][it].
 
@@ -828,7 +828,7 @@ OrderResponse dùng unitPrice/subtotal đã lưu trong OrderItem và totalAmount
 
 #### D10. Vì sao số lượt test lớn hơn số method Java?
 
-Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest chỉ có một method nhưng kiểm tra 25 cặp trạng thái; OrderServiceTest có 20 method và 43 lượt do quantity/valid/invalid transition chạy nhiều dữ liệu. Báo cáo hiện có 814 lượt trên 40 class; đọc XML Surefire/Failsafe để biết kết quả chạy, không đếm method rồi suy ra tất cả pass. Căn cứ: [OrderStatusTest][statustest], [OrderServiceTest][ost], [README Testing](README.md#testing), [pom.xml][pom].
+Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest chỉ có một method nhưng kiểm tra 25 cặp trạng thái; OrderServiceTest có 20 method và 43 lượt do quantity/valid/invalid transition chạy nhiều dữ liệu. Báo cáo hiện có 871 lượt trên 46 class; đọc XML Surefire/Failsafe để biết kết quả chạy, không đếm method rồi suy ra tất cả pass. Căn cứ: [OrderStatusTest][statustest], [OrderServiceTest][ost], [README Testing](README.md#testing), [pom.xml][pom].
 
 ### 7.3. Năm điểm có thể cải thiện — chưa triển khai
 
@@ -836,7 +836,7 @@ Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest c
 
 1. **Kiểm soát stale metadata của Product PUT.** DTO metadata không còn nhận stock nên tránh ghi đè tồn kho, nhưng tên/giá vẫn chưa có version/If-Match để phát hiện payload cũ. Có thể cân nhắc precondition khi có yêu cầu; thêm @Version mà không truyền ý định/version từ client không giải quyết mọi stale payload. Căn cứ: [ProductService.update][ps], [Product][product], [ProductRequest][preq].
 2. **Chính sách lưu key.** V6 đã scope key theo user; receipt vẫn giữ vô hạn. Cần xác định retention contract trước cleanup vì xóa receipt có thể cho phép tạo lại đơn. Không nhận exactly-once trong mọi điều kiện. Căn cứ: [IdempotentOrderService][idemservice], [V6][securityschema].
-3. **Vòng đời credential và chống lạm dụng.** Authentication/ownership đã có; chưa có refresh/logout/revocation từng token, đổi mật khẩu, reset password, khóa tài khoản hoặc rate limiting. Nếu thêm, cần thiết kế riêng và test, không nhận là chức năng hiện tại. Căn cứ phạm vi: [AuthController][authcontroller], [SecurityConfig][securityconfig], [README](README.md#design-decisions).
+3. **Vòng đời credential và chống lạm dụng.** Authentication/ownership đã có; chưa có refresh/logout/revocation từng token, đổi mật khẩu, reset password, khóa tài khoản hoặc rate limiting theo account; Nginx có throttle auth theo IP. Nếu thêm, cần thiết kế riêng và test, không nhận là chức năng hiện tại. Căn cứ phạm vi: [AuthController][authcontroller], [SecurityConfig][securityconfig], [README](README.md#design-decisions).
 4. **Bổ sung scenario tích hợp ở các biên còn thiếu.** Cạnh tranh đặt hàng với update/delete, timeout riêng của product row lock và nhiều interleaving hơn. OrderIdempotencyIT đã kiểm tra unique-key lock timeout PostgreSQL thật; ApiControllerTest chỉ mock lock exception. Reversed-items là kịch bản có kiểm soát, không phải stress test. Căn cứ: [OrderIdempotencyIT.inProgressKeyTimesOutWith409ThenCanReplayAfterOwnerCommits][idemit], [ApiControllerTest.lockTimeoutReturns409][webtest], [OrderManagementIT][it], [config][config].
 5. **Quan sát vận hành và timeout.** Compose đã kiểm tra HTTP health của API qua Actuator; response chỉ có status, không công khai chi tiết môi trường/database. Đã có correlation ID/MDC, log sau commit, liveness/readiness và metrics chỉ ADMIN; có thể bổ sung đo trực tiếp lock contention và alerting sau khi xác định nhu cầu. Chưa có benchmark hoặc số liệu SLA. Căn cứ health/config: [application.yml][config], [ApiDocumentationIT][apidocit]. Không được nhận đã có số liệu p95 hoặc SLA. Căn cứ hiện trạng: [compose.yaml][compose], [Dockerfile][docker], [pom.xml][pom].
 
@@ -846,7 +846,7 @@ Một method parameterized chạy nhiều invocation. Ví dụ OrderStatusTest c
 
 Điểm em tập trung là tính nhất quán tồn kho. Khi tạo đơn, service lấy pessimistic write lock trên product theo ID tăng dần, kiểm tra toàn bộ stock rồi mới trừ kho và lưu đơn trong một transaction. Khi hủy, em khóa order để tránh hoàn kho hai lần. Tiền được tính bằng BigDecimal và giá lúc đặt hàng được giữ trong item.
 
-Về kiểm thử, em có unit test Mockito và integration test PostgreSQL/Testcontainers. Lần chạy local mới ghi nhận 814 lượt pass, gồm SQL rollback, chờ row lock và hai chiều confirm–cancel. Project có BCrypt, JWT và ownership theo CUSTOMER/ADMIN; chưa có thanh toán, refresh token hoặc số liệu hiệu năng production; em có thể trình bày rõ giới hạn đó.”
+Về kiểm thử, em có unit test Mockito và integration test PostgreSQL/Testcontainers. Lần chạy local mới ghi nhận 871 lượt pass, gồm SQL rollback, chờ row lock và hai chiều confirm–cancel. Project có BCrypt, JWT và ownership theo CUSTOMER/ADMIN; chưa có thanh toán, refresh token hoặc số liệu hiệu năng production; em có thể trình bày rõ giới hạn đó.”
 
 Căn cứ cho nội dung giới thiệu: [controllers][pc], [OrderController][oc], [OrderService][os], [OrderItem][item], [test PostgreSQL][it], [dependencies][pom], [review][review]. Thời gian cần luyện đọc thực tế, không coi số giây là kết quả đã đo.
 
@@ -866,7 +866,7 @@ Lifecycle còn có CREATED → CONFIRMED → SHIPPED → DELIVERED. Mỗi action
 
 Về test, Mockito giúp em kiểm tra rule nghiệp vụ nhanh nhưng không chứng minh transaction. Em dùng PostgreSQL Testcontainers để gây lỗi stock UPDATE sau khi đã INSERT đơn và kiểm tra DB rollback. Với concurrency, test giữ transaction đầu, nhìn pg_stat_activity để xác nhận request thứ hai thật sự chờ lock, rồi mới cho commit. Lần chạy local hiện có 814 lượt test pass; em không coi đó là coverage hay benchmark. Căn cứ: [unit tests][ost], [integration tests][it], [review][review].
 
-Project có authentication JWT, authorization CUSTOMER/ADMIN và ownership tại DB; chưa có payment, refresh token, logout/revocation từng token hoặc rate limiting. Idempotency scope theo user và giữ receipt vô hạn; restock chưa nhận key. Em ưu tiên retention, vòng đời credential và chống lạm dụng khi mở rộng. Em có thể trace code và phân biệt unit mock với kiểm chứng HTTP/PostgreSQL thật. Căn cứ: [AuthService][authservice], [SecurityConfig][securityconfig], [OrderService][os], [V6][securityschema].
+Project có authentication JWT, authorization CUSTOMER/ADMIN và ownership tại DB; chưa có payment, refresh token, logout/revocation từng token hoặc rate limiting theo account; Nginx có throttle auth theo IP. Idempotency scope theo user và giữ receipt vô hạn; restock/adjustment có key tùy chọn từ V12. Em ưu tiên retention, vòng đời credential và chống lạm dụng khi mở rộng. Em có thể trace code và phân biệt unit mock với kiểm chứng HTTP/PostgreSQL thật. Căn cứ: [AuthService][authservice], [SecurityConfig][securityconfig], [OrderService][os], [V6][securityschema].
 
 <a id="phan-8"></a>
 
@@ -1587,13 +1587,60 @@ Production smoke đã phát hiện assertion port quá phụ thuộc output Comp
 
 | ProductionConfigurationIT method | Điều được chứng minh |
 | --- | --- |
-| productionMigratesWithNonSuperuserAndNeverEnablesSchemaRecreationOrFlywayClean | Migrate V11 bằng app role không có quyền superuser/createDB/createRole/replication; Flyway clean bị chặn và không seed dữ liệu. |
+| productionMigratesWithNonSuperuserAndNeverEnablesSchemaRecreationOrFlywayClean | Migrate V13 bằng app role không có quyền superuser/createDB/createRole/replication; Flyway clean bị chặn và không seed dữ liệu. |
 | productionDisablesSwaggerEvenWithDevelopmentDocsVariableEnabled | Các URL spec/UI trả404 trong prod dù biến dev bật docs. |
 | productionHealthOmitsDatabaseAndConfigurationDetails | Root/liveness/readiness HTTP thật UP nhưng không details/components hay secret. |
 | productionKeepsMetricsAdminOnlyAndSensitiveManagementEndpointsDenied | JWT thật: anonymous401, CUSTOMER403, ADMIN200 cho metrics; env/configprops/heapdump/loggers/health component vẫn deny. |
 | productionConfiguresGracefulShutdownAndDoesNotTrustArbitraryForwardedHeaders | Prod có grace/await đúng cấu hình và không tin forwarded headers tùy ý; không tự suy ra đã kiểm chứng draining dưới tải. |
 
 Các test production có 10 invocation do parameterized cases. CI được cấu hình Maven verify, Buildx build/load và isolated smoke; chưa chạy workflow trên GitHub cho các commit local mới. Không dùng số test làm coverage%, không nhận production experience. Bản CV bốn bullet ở [CV_PROJECT.md](CV_PROJECT.md), tập trung consistency/retry/ownership/testing.
+
+### 8.21. Inventory retry, metadata revision và đối soát
+
+Nền tảng/flow/SQL/giới hạn được trình bày tại [báo cáo nâng cấp](IMPROVEMENTS_2026-12-06.md). V12 thêm inventory receipts; V13 chỉ thêm revision metadata. Không sửa V1–V11. Nginx auth throttle là per-IP ở proxy, không phải account lockout; xem [runbook](DEPLOYMENT.md#authentication-rate-limiting). Coverage đã đo thật nhưng không chứng minh mọi race condition. Dependencies vẫn có ba advisory Spring được đánh giá trong [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
+
+Các method mới trong file test có sẵn: ProductMetadataTest kiểm tra revision chỉ tăng khi metadata hợp lệ và không overflow; ApiControllerTest kiểm tra token âm bị400/token hợp lệ truyền tới service; InventoryControllerTest kiểm tra keyed response header; ApiDocumentationIT kiểm tra key/replay headers và token optional trong schema. Căn cứ: [domain test](src/test/java/com/example/ordermanagement/product/ProductMetadataTest.java), [MVC API](src/test/java/com/example/ordermanagement/web/ApiControllerTest.java), [MVC inventory](src/test/java/com/example/ordermanagement/web/InventoryControllerTest.java), [OpenAPI](src/test/java/com/example/ordermanagement/integration/ApiDocumentationIT.java).
+
+| [IdempotentInventoryServiceTest](src/test/java/com/example/ordermanagement/inventory/IdempotentInventoryServiceTest.java) method | Điều được kiểm tra bằng mock |
+| --- | --- |
+| claimsThenCompletesNewRestockAndReplaysWithoutCallingProductService | Lưu response rồi replay, không gọi restock lần hai; reason được trim. |
+| createsSignedAdjustment | Chuyển đúng signed delta sang ProductService. |
+| rejectsDifferentPayloadWithoutChangingStock | Conflict trước khi gọi mutation. |
+| corruptReceiptIsRuntimeFailure | Receipt JSON hỏng gây runtime exception; unit không tự chứng minh rollback. |
+| rejectsInvalidKeyBeforeRepositoryWork | null/rỗng/ký tự không hợp lệ bị từ chối trước repository. |
+
+| [InventoryIdempotencyIT](src/test/java/com/example/ordermanagement/integration/InventoryIdempotencyIT.java) method | Điều PostgreSQL thật chứng minh |
+| --- | --- |
+| firstAndRetryReplayOriginalSnapshotEvenAfterLaterInventoryChanges | Retry trả snapshot cũ, stock hiện tại không bị áp dụng lại. |
+| payloadProductAndOperationMismatchReturnConflictWithoutExtraMovements | Khác quantity/reason/product/type đều conflict cùng key. |
+| adjustmentRetriesOnceAndFailedAdjustmentCanRetryAfterRestock | Lỗi thiếu stock không giữ key; retry sau restock chỉ trừ một lần. |
+| concurrentSameKeyWaitsForCommitOrTakesOverAfterRollback | Quan sát unique-key waiter, xác minh cả owner commit và rollback. |
+| lateDatabaseFailureRollsBackStockJournalAndReceiptThenRetrySucceeds | Gây lỗi ở Product, movement hoặc receipt; tất cả rollback rồi retry được. |
+| userScopedKeysDoNotExposeAnotherAdminsSnapshotAndCustomerCannotWrite | ADMIN có scope riêng; CUSTOMER403, anonymous401. |
+| missingProductAndInvalidHeaderDoNotConsumeKeyAndIncompleteReceiptCannotCommit | Product thiếu404/key sai400; deferred trigger cấm receipt dở dang. |
+
+| [ProductMetadataRevisionIT](src/test/java/com/example/ordermanagement/integration/ProductMetadataRevisionIT.java) method | Điều được chứng minh |
+| --- | --- |
+| guardedEditRejectsStaleTokenAndLegacyEditRemainsAvailable | Token cũ409, không gửi token vẫn sửa được theo compatibility contract. |
+| inventoryAndAvailabilityDoNotInvalidateTokenAndOldOrdersKeepPriceSnapshots | Stock/active không tăng token; giá đơn cũ không đổi. |
+| concurrentEditsWithSameRevisionHaveExactlyOneWinner | Hai edit độc lập cùng token có một winner. |
+| metadataWaitsForOrderCommitWithoutOverwritingStockOrRejectingItsEditToken | Editor thực sự chờ product lock, giữ stock mới sau Order commit. |
+| failedDatabaseWriteRollsBackMetadataAndRevisionTogether | Trigger gây lỗi, metadata và revision không được commit một phần. |
+
+| Test đối soát | Điều được kiểm tra |
+| --- | --- |
+| [StockReconciliationServiceTest](src/test/java/com/example/ordermanagement/inventory/StockReconciliationServiceTest.java): distinguishesMissingOpeningHistoryFromDetectedInconsistency | Bảy snapshot mock phân biệt opening thiếu, chain gap, invalid balance và current mismatch. |
+| Cùng file: missingProductUsesExisting404Exception | Dùng exception404 hiện có. |
+| [StockReconciliationControllerTest](src/test/java/com/example/ordermanagement/web/StockReconciliationControllerTest.java): adminGetsDiagnostic200ForIncompleteHistory | DTO diagnostic200 dù chưa đủ lịch sử. |
+| Cùng file: invalidProductIdsReturn400; missingProductReturnsStandard404 | Binding/validation và error shape. |
+| Cùng file: customerAndAnonymousCannotInspectInventory; noRepairEndpointExists | CUSTOMER403/anonymous401, POST không có mapping405. |
+| [StockReconciliationIT](src/test/java/com/example/ordermanagement/integration/StockReconciliationIT.java): zeroOpeningAndInactiveProductsAreConsistentWithoutChangingData | INITIAL_STOCK0 hợp lệ; inactive vẫn ADMIN đọc được, không ghi thêm. |
+| Cùng file: legacyNoHistoryAndPartialHistoryAreIncompleteRatherThanAssumedZero | Không có opening thì không tự giả định zero hoặc backfill. |
+| Cùng file: detectsChainGapsAndUsesRecordingIdsInsteadOfTimestamps | ID ghi nhận đúng cả khi timestamp đi lùi; gap bị phát hiện. |
+| Cùng file: detectsCurrentStockMismatchButNeverRepairsItAndDatabaseRejectsUnbalancedEntries | CHECK chặn balance sai, diagnostic phát hiện current mismatch nhưng không sửa. |
+| Cùng file: readerSeesCommittedStockAndHistoryTogetherWhileWriterCommitsOrRollsBack | Một SQL snapshot thấy stock/history cũ hoặc cùng commit, không thấy nửa transaction. |
+| Cùng file: realDatabaseEndpointEnforcesAdminAndMissingProductResponses | Authorization và404 trong application context thật. |
+| Cùng file: databaseAggregatesLargeProductHistoryAndRecordsItsActualExecutionPlan | 10.001 movement aggregate tại DB, có EXPLAIN ANALYZE/BUFFERS; không phải benchmark production. |
 
 ## Bản đồ source để mở nhanh khi luyện nói
 

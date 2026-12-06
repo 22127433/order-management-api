@@ -1,6 +1,6 @@
 # Câu hỏi phỏng vấn bám sát Order Management API
 
-Tài liệu trả lời ngắn dựa trên implementation hiện tại. Xem [INTERVIEW_PREP.md](INTERVIEW_PREP.md) để học nền tảng, [README](README.md) để chạy demo và [PORTFOLIO_REVIEW.md](PORTFOLIO_REVIEW.md) để xem bằng chứng kiểm thử/giới hạn. Không nhận đã vận hành production, có payment hoặc đạt một mức throughput/coverage chưa đo.
+Tài liệu trả lời ngắn dựa trên implementation hiện tại. Xem [INTERVIEW_PREP.md](INTERVIEW_PREP.md) để học nền tảng, [README](README.md) để chạy demo và [kiểm chứng 06/12/2026](IMPROVEMENTS_2026-12-06.md) để xem bằng chứng mới và [review tháng 11](PORTFOLIO_REVIEW.md) để xem lịch sử. Không nhận đã vận hành production, có payment hoặc đạt một mức throughput/coverage chưa đo.
 
 ## Kiến trúc và thiết kế
 
@@ -36,7 +36,7 @@ Hai đơn có cùng sản phẩm nhưng request sắp xếp ngược có thể c
 
 **8. PUT metadata có ghi đè stock khi order chạy đồng thời không?**
 
-PUT lấy cùng product write lock, đọc state mới nhất rồi chỉ gọi updateMetadata. Khóa vẫn cần vì Hibernate có thể UPDATE nhiều cột; DTO không nhận stock chưa đủ để tự bảo đảm concurrency. [ProductService.update](src/main/java/com/example/ordermanagement/product/ProductService.java), [OrderManagementIT](src/test/java/com/example/ordermanagement/integration/OrderManagementIT.java).
+PUT lấy cùng product write lock, đọc state mới nhất rồi chỉ gọi updateMetadata. Khóa vẫn cần vì Hibernate có thể UPDATE nhiều cột; DTO không nhận stock chưa đủ để tự bảo đảm concurrency. V13 kiểm tra expectedMetadataRevision sau khóa nếu client gửi token; stock không tăng revision. Không gửi token vẫn là unconditional edit. [ProductService.update](src/main/java/com/example/ordermanagement/product/ProductService.java), [ProductMetadataRevisionIT](src/test/java/com/example/ordermanagement/integration/ProductMetadataRevisionIT.java).
 
 **9. Vì sao không dùng double cho giá?**
 
@@ -111,5 +111,7 @@ UUID correlation gắn request với business/error logs và được cleanup tr
 Image multi-stage chạy non-root; prod tắt Swagger, DB dùng volume và không publish port. Flyway validate/migrate, JPA chỉ validate và Flyway clean bị chặn. Rollback image chỉ được nếu schema tương thích; database recovery cần backup đã restore thử và chấp nhận mất thay đổi sau snapshot. Production flow là cấu hình/hướng dẫn đã kiểm thử cục bộ ở mức được ghi trong review, chưa phải kinh nghiệm vận hành public. [Dockerfile](Dockerfile), [ProductionConfigurationIT](src/test/java/com/example/ordermanagement/integration/ProductionConfigurationIT.java), [deployment runbook](DEPLOYMENT.md).
 
 ## Giới thiệu trong 60 giây
+
+Các câu hỏi bổ sung về inventory retry, revision riêng, đối soát legacy và ý nghĩa coverage nằm trong [báo cáo nâng cấp](IMPROVEMENTS_2026-12-06.md#câu-hỏi-ôn-tập-bổ-sung). Restock/adjustment có key tùy chọn qua [IdempotentInventoryService](src/main/java/com/example/ordermanagement/inventory/IdempotentInventoryService.java); first/replay đều 200, khác create Order 201/200.
 
 “Em xây Order Management API để luyện backend qua bài toán đơn hàng và tồn kho. Em dùng transaction và PostgreSQL row lock để kiểm tra/trừ kho nhất quán khi có nhiều request, lấy khóa theo ID tăng dần để giảm deadlock. Em thêm idempotency key lưu trong DB để retry tạo đơn không tạo thêm order hay trừ kho hai lần. Spring Security JWT phân CUSTOMER/ADMIN, còn quyền xem order kiểm tra owner từ principal. Em tách unit test khỏi PostgreSQL integration test để kiểm tra rollback, khóa và ownership thật. Project có lifecycle, expiration và lịch sử; em cũng ghi rõ các giới hạn như chưa có payment, chưa cleanup receipt và chưa vận hành production thực tế.”

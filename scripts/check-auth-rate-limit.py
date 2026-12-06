@@ -46,9 +46,14 @@ def main():
                    "-p", "127.0.0.1::443", "--mount",
                    f"type=bind,src={fixture / 'proxy.conf'},dst=/etc/nginx/conf.d/default.conf,readonly",
                    "--mount", f"type=bind,src={fixture},dst=/etc/letsencrypt/live/api.example.com,readonly", image)
-            ports = json.loads(docker("inspect", "--format", '{{json .NetworkSettings.Ports}}', name + "-proxy"))
-            if not ports.get("443/tcp"):
-                raise RuntimeError("TLS fixture did not start: " + docker("logs", name + "-proxy"))
+            deadline = time.monotonic() + 30
+            while True:
+                ports = json.loads(docker("inspect", "--format", '{{json .NetworkSettings.Ports}}', name + "-proxy"))
+                if ports.get("443/tcp"):
+                    break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("TLS fixture has no published port: " + docker("logs", name + "-proxy"))
+                time.sleep(0.1)
             port = int(ports["443/tcp"][0]["HostPort"])
             context = ssl._create_unverified_context()  # Disposable self-signed fixture only.
 
@@ -63,6 +68,8 @@ def main():
 
             deadline = time.monotonic() + 30
             while True:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("TLS fixture did not become ready: " + docker("logs", name + "-proxy"))
                 try:
                     if request("/api/products", method="GET")[0] == 200:
                         break

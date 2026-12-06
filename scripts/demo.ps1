@@ -19,6 +19,8 @@ function Invoke-DemoRequest {
         TimeoutSec = 30
         Headers = @{ Accept = 'application/json' }
     }
+    # Windows PowerShell defaults an empty POST to form encoding; lifecycle endpoints accept optional JSON.
+    if ($Method -in @('POST', 'PUT', 'PATCH')) { $options.ContentType = 'application/json' }
     if ($null -ne $Body) {
         $options.ContentType = 'application/json'
         $options.Body = ConvertTo-Json -InputObject $Body -Depth 8 -Compress
@@ -72,7 +74,12 @@ if ($catalog.totalElements -ne 1 -or $catalog.content[0].id -ne $keyboard.id) {
 }
 $null = Invoke-DemoRequest PUT "/api/products/$($keyboard.id)" @{
     name = $keyboard.name; description = 'Metadata updated by local demo'; price = 59.90
+    expectedMetadataRevision = $keyboard.metadataRevision
 }
+$null = Invoke-DemoRequest PUT "/api/products/$($keyboard.id)" @{
+    name = 'Stale overwrite'; description = $null; price = 59.90
+    expectedMetadataRevision = $keyboard.metadataRevision
+} -ExpectedStatus 409
 
 $demoKey = 'demo-' + [guid]::NewGuid().ToString()
 $orderBody = @{ items = @(@{ productId = $keyboard.id; quantity = 2 }, @{ productId = $mouse.id; quantity = 1 }) }
@@ -88,8 +95,11 @@ $afterOrder = (Invoke-DemoRequest GET "/api/products/$($keyboard.id)").Body
 if ($afterOrder.stockQuantity -ne 18) { throw 'Expected stock 18 after keyed creation and retry.' }
 $metadataUpdated = (Invoke-DemoRequest PUT "/api/products/$($keyboard.id)" @{
     name = $keyboard.name; description = 'Metadata updated after ordering'; price = 59.90
+    expectedMetadataRevision = $afterOrder.metadataRevision
 }).Body
-if ($metadataUpdated.stockQuantity -ne 18) { throw 'Metadata PUT must preserve stock after ordering.' }
+if ($metadataUpdated.stockQuantity -ne 18 -or $metadataUpdated.metadataRevision -ne ($afterOrder.metadataRevision + 1)) {
+    throw 'Guarded metadata PUT must preserve current stock and advance only the edit revision.'
+}
 $null = Invoke-DemoRequest GET "/api/orders/$($created.Body.id)" -AccessToken $demoCustomerToken
 $ownCreated = (Invoke-DemoRequest GET '/api/orders?status=CREATED&page=0&size=1' -AccessToken $demoCustomerToken).Body
 if ($ownCreated.totalElements -ne 1 -or $ownCreated.content[0].id -ne $created.Body.id -or
@@ -134,14 +144,31 @@ if ($creationSnapshot.status -ne 'CREATED') { throw 'A replay must retain the cr
 $retained = (Invoke-DemoRequest GET "/api/orders/$($delivered.id)" -AccessToken $demoCustomerToken).Body
 if ($retained.status -ne 'DELIVERED') { throw 'Existing orders must remain readable after product deactivation.' }
 
+$demoAdjustmentKey = 'demo-adjust-' + [guid]::NewGuid().ToString()
 $adjusted = (Invoke-DemoRequest POST "/api/products/$($keyboard.id)/adjust-stock" @{
     delta = -3; reason = 'Local demo damaged products'
-}).Body
+} -Key $demoAdjustmentKey).Body
 if ($adjusted.stockQuantity -ne 15 -or $adjusted.active) { throw 'Negative adjustment must preserve inactive status and remove three units.' }
+$adjustmentRetry = Invoke-DemoRequest POST "/api/products/$($keyboard.id)/adjust-stock" @{
+    delta = -3; reason = 'Local demo damaged products'
+} -Key $demoAdjustmentKey
+if ($adjustmentRetry.Headers['Idempotency-Replayed'] -ne 'true' -or $adjustmentRetry.Body.stockQuantity -ne 15) {
+    throw 'Adjustment retry must replay without a second deduction.'
+}
+$null = Invoke-DemoRequest POST "/api/products/$($keyboard.id)/adjust-stock" @{
+    delta = -4; reason = 'Local demo damaged products'
+} -Key $demoAdjustmentKey -ExpectedStatus 409
+$demoRestockKey = 'demo-restock-' + [guid]::NewGuid().ToString()
 $restocked = (Invoke-DemoRequest POST "/api/products/$($keyboard.id)/restock" @{
     quantity = 5; reason = 'Local demo supplier delivery'
-}).Body
+} -Key $demoRestockKey).Body
 if ($restocked.stockQuantity -ne 20 -or $restocked.active) { throw 'Restock must remain compatible with inactive products.' }
+$restockRetry = Invoke-DemoRequest POST "/api/products/$($keyboard.id)/restock" @{
+    quantity = 5; reason = 'Local demo supplier delivery'
+} -Key $demoRestockKey
+if ($restockRetry.Headers['Idempotency-Replayed'] -ne 'true' -or $restockRetry.Body.stockQuantity -ne 20) {
+    throw 'Restock retry must replay without a second addition.'
+}
 $positiveAdjustment = (Invoke-DemoRequest POST "/api/products/$($keyboard.id)/adjust-stock" @{
     delta = 2; reason = 'Local demo stock count correction'
 }).Body
@@ -178,6 +205,12 @@ foreach ($movement in $history.content) {
     }
     $previousStock = [long]$movement.stockAfter
 }
+$reconciled = (Invoke-DemoRequest GET "/api/products/$($keyboard.id)/stock-reconciliation").Body
+if ($reconciled.status -ne 'CONSISTENT' -or $reconciled.currentStock -ne 22 -or
+    $reconciled.movementCount -ne 7 -or -not $reconciled.matchesCurrentStock) {
+    throw 'Database reconciliation must agree with the seven-movement demo history.'
+}
+$null = Invoke-DemoRequest GET "/api/products/$($keyboard.id)/stock-reconciliation" -ExpectedStatus 403 -AccessToken $demoCustomerToken
 Write-Host 'Demo completed. Inspect these IDs in Swagger UI; records remain in your local database.'
 [pscustomobject]@{
     KeyboardId = $keyboard.id
@@ -191,5 +224,7 @@ Write-Host 'Demo completed. Inspect these IDs in Swagger UI; records remain in y
     MatchingCatalogProducts = $catalog.totalElements
     CustomerOrderCount = $listed.totalElements
     ProductActive = $finalProduct.active
+    MetadataRevision = $finalProduct.metadataRevision
+    ReconciliationStatus = $reconciled.status
     SwaggerUi = $demoApiRoot + '/swagger-ui/index.html'
 }

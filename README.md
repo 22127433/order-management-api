@@ -2,7 +2,7 @@
 
 A Java 21 / Spring Boot monolith demonstrating product search, transactional inventory, order lifecycle management, automatic expiration, persistent idempotency, and user-based access control. It is a personal portfolio project for Fresher Java Backend and Software Developer roles.
 
-[Overview](#project-overview) | [Stack](#tech-stack) | [Features](#features) | [Architecture](#architecture) | [Database](#database-schema-and-relationships) | [Endpoints](#api-endpoints) | [Run](#how-to-run) | [Examples](#example-requests--responses) | [Tests](#testing) | [Decisions](#design-decisions) | [Deploy](DEPLOYMENT.md) | [Review](PORTFOLIO_REVIEW.md) | [Interview](INTERVIEW_QA.md) | [CV](CV_PROJECT.md)
+[Overview](#project-overview) | [Stack](#tech-stack) | [Features](#features) | [Architecture](#architecture) | [Database](#database-schema-and-relationships) | [Endpoints](#api-endpoints) | [Run](#how-to-run) | [Examples](#example-requests--responses) | [Tests](#testing) | [Decisions](#design-decisions) | [Deploy](DEPLOYMENT.md) | [Latest verification](IMPROVEMENTS_2026-12-06.md) | [Demo](DEMO_GUIDE.md) | [Security review](SECURITY_REVIEW.md) | [Interview](INTERVIEW_QA.md) | [CV](CV_PROJECT.md)
 
 ## Project Overview
 
@@ -25,8 +25,8 @@ ADMIN reports aggregate delivered-order values and manual inventory changes dire
 | Inventory | Creation deducts stock once. Only a successful cancellation from CREATED restores it. Fulfillment never deducts again. Stock and movements share a transaction. |
 | Pricing | Prices come from locked products and use BigDecimal. Existing order unit prices, subtotals and totals remain snapshots. |
 | Availability | Inactive products are hidden from public reads and rejected after locking during new purchases. Existing orders/history remain accessible under their usual permissions. |
-| Retries | Order Idempotency-Key is optional, durable and scoped to the user. Successful replays return the original creation snapshot; restock/adjustment have no deduplication. |
-| Product editing | PUT replaces metadata only. Stock changes use restock or signed adjustment; sale status uses availability PATCH. DELETE refuses referenced history. |
+| Retries | Order Idempotency-Key is optional, durable and scoped to the user. Successful replays return the original creation snapshot; restock/adjustment also support optional ADMIN-scoped keys in a separate inventory key space. |
+| Product editing | PUT replaces metadata only; optional expectedMetadataRevision rejects stale edits. Stock changes use restock or signed adjustment; sale status uses availability PATCH. DELETE refuses referenced history. |
 
 ### What to review first
 
@@ -38,7 +38,7 @@ ADMIN reports aggregate delivered-order values and manual inventory changes dire
 | Inventory or history partly saved after a failure | Stock, order/items, receipts and journals share database transactions | [InventoryManagementIT](src/test/java/com/example/ordermanagement/integration/InventoryManagementIT.java), [OrderStatusHistoryIT](src/test/java/com/example/ordermanagement/integration/OrderStatusHistoryIT.java) |
 | Expiration racing with confirmation | Per-order transaction, order lock and eligibility recheck before restoring stock | [Expiration worker](src/main/java/com/example/ordermanagement/order/OrderExpirationWorker.java), [OrderExpirationIT](src/test/java/com/example/ordermanagement/integration/OrderExpirationIT.java) |
 
-For a quick walkthrough, read the lifecycle and transaction sections below, run the [guided Windows demo](#windows-guided-local-demo), then inspect the PostgreSQL tests above. The current full Maven run passed **814 cases** (unit/MVC/integration); [Testing](#testing) explains the evidence and its limits. [25 source-focused interview answers](INTERVIEW_QA.md) and [four CV bullets](CV_PROJECT.md) summarize the project without production or benchmark claims.
+For a quick walkthrough, read the lifecycle and transaction sections below, run the [guided Windows demo](#windows-guided-local-demo), then inspect the PostgreSQL tests above. The current full Maven run passed **871 cases** (unit/MVC/integration); [Testing](#testing) explains the evidence and its limits. [25 source-focused interview answers](INTERVIEW_QA.md) and [four CV bullets](CV_PROJECT.md) summarize the project without production or benchmark claims.
 
 ## Tech Stack
 
@@ -211,7 +211,7 @@ Content-Type: application/json
 Illustrative 200 response:
 
 ```json
-{"id":1,"name":"Mechanical Keyboard","description":"USB keyboard","price":59.90,"stockQuantity":20,"active":false}
+{"id":1,"name":"Mechanical Keyboard","description":"USB keyboard","price":59.90,"stockQuantity":20,"active":false,"metadataRevision":0}
 ```
 
 Send `{"active":true}` to reactivate. `active` is required and non-null (400 otherwise); unknown JSON fields such as stockQuantity are rejected. A missing product returns 404. Repeating the same value returns 200 with the same state, without changing stock or adding a movement. Availability is separate from inventory; it does not introduce a new movement type. Creation and PUT DTOs cannot set active; use this PATCH.
@@ -409,7 +409,7 @@ Content-Type: application/json
 For a product named Keyboard priced 59.90 with stock 10, this returns 200:
 
 ```json
-{"id":1,"name":"Keyboard","description":null,"price":59.90,"stockQuantity":7,"active":true}
+{"id":1,"name":"Keyboard","description":null,"price":59.90,"stockQuantity":7,"active":true,"metadataRevision":0}
 ```
 
 The history endpoint then includes a MANUAL_ADJUSTMENT with `quantityDelta=-3`, `stockBefore=10`, `stockAfter=7`, `referenceOrderId=null`, the trimmed reason and a server timestamp. Use a positive delta, for example `{"delta":5,"reason":"Stock count correction"}`, to increase stock. Inactive products can also be adjusted; they stay inactive. Restock retains its existing positive-quantity contract and MANUAL_RESTOCK type.
@@ -667,20 +667,23 @@ Linux/macOS:
 
 The first command runs unit/MVC tests without Docker, a database, .env or production secrets. The integration profile also runs real PostgreSQL Testcontainers; Docker must be available. Test credentials/signing keys are generated at runtime. Surefire discovers *Test, Failsafe discovers *IT. `verify` includes the unit/MVC suite again; those repeated executions are not added twice to the totals below.
 
-Local production-profile and final-review verification on **29 November 2026**, Windows / Java 21 / Maven Wrapper 3.9.11: `clean verify -Pintegration` completed with **BUILD SUCCESS**. Full verification passed **814** cases across **40** classes, with **zero failures, errors or skipped tests**:
+Local full verification on **6 December 2026**, Windows / Java 21 / Maven Wrapper 3.9.11: `clean verify -Pintegration` completed with **BUILD SUCCESS**. Full verification passed **871** cases across **46** classes, with **zero failures, errors or skipped tests**:
 
 | Group | Passed | Evidence |
 | --- | ---: | --- |
-| Unit | 281 | Domain/Mockito service tests and real Nimbus JWT validator tests; no database |
-| MVC slice | 249 | HTTP binding, validation, error shape and security filters; business services/repositories mocked |
-| PostgreSQL integration | 284 | Real JPA/JDBC transactions, SQL constraints, ownership, HTTP authentication, migrations and controlled lock races |
+| Unit | 301 | Domain/Mockito service tests and real Nimbus JWT validator tests; no database |
+| MVC slice | 258 | HTTP binding, validation, error shape and security filters; business services/repositories mocked |
+| PostgreSQL integration | 312 | Real JPA/JDBC transactions, SQL constraints, ownership, HTTP authentication, migrations and controlled lock races |
 
-XML reports are generated in `target/surefire-reports` and `target/failsafe-reports`, excluded from Git. Current full-run evidence is `.cache/portfolio-final-verify.log` and `.cache/portfolio-final-evidence.json`. The 804-case observability result and earlier 766/706/668/593-case results are historical; the standalone `test` on 28 November passed 530 cases. Counts include parameterized cases and count each case once; they are not coverage percentages or performance results.
+XML reports are generated in `target/surefire-reports` and `target/failsafe-reports`, excluded from Git. Current full-run evidence is `.cache/portfolio-improvements-full.log` and `.cache/improvements-evidence.json`. The 814-case November review is historical. JaCoCo measured **98.37% line coverage (1086/1104)** and **90.15% branch coverage (494/548)** for this clean full run; these metrics do not prove all business scenarios are covered. The 804-case observability result and earlier 766/706/668/593-case results are historical; the standalone `test` on 28 November passed 530 cases. Counts include parameterized cases and count each case once; they are not coverage percentages or performance results.
 
 | Verification area | Main integration evidence |
 | --- | --- |
 | JWT, BCrypt, permissions, ownership, scoped keys | [AuthenticationAuthorizationIT](src/test/java/com/example/ordermanagement/integration/AuthenticationAuthorizationIT.java) |
 | Order lifecycle, stock restoration, price snapshots, metadata/order locking | [OrderManagementIT](src/test/java/com/example/ordermanagement/integration/OrderManagementIT.java) |
+| Inventory receipt arbitration, ADMIN scoping, failed writes and rollback/retry | [InventoryIdempotencyIT](src/test/java/com/example/ordermanagement/integration/InventoryIdempotencyIT.java) |
+| Stale metadata edits, guarded concurrent winner, Order lock waiting and revision rollback | [ProductMetadataRevisionIT](src/test/java/com/example/ordermanagement/integration/ProductMetadataRevisionIT.java) |
+| Opening-history completeness, chain checks, read snapshots during commit/rollback and fixture EXPLAIN | [StockReconciliationIT](src/test/java/com/example/ordermanagement/integration/StockReconciliationIT.java) |
 | Durable replay, payload mismatch, competing claims, rollback/retry | [OrderIdempotencyIT](src/test/java/com/example/ordermanagement/integration/OrderIdempotencyIT.java) |
 | Search SQL/price index, database pagination and literal keyword handling | [ProductSearchIT](src/test/java/com/example/ordermanagement/integration/ProductSearchIT.java) |
 | Inactive public visibility, ADMIN catalog, deactivation/order races | [ProductAvailabilityIT](src/test/java/com/example/ordermanagement/integration/ProductAvailabilityIT.java) |
@@ -691,15 +694,17 @@ XML reports are generated in `target/surefire-reports` and `target/failsafe-repo
 | Fixed-clock deadlines, repeated execution, multi-batch failures/retry, SQL rollback, confirmation/cancel/scheduler races and expiration index plan | [OrderExpirationIT](src/test/java/com/example/ordermanagement/integration/OrderExpirationIT.java) |
 | ADMIN scalar aggregates, empty data, snapshots, UTC/calendar boundaries, role authorization and exact-SQL EXPLAIN plans | [AdminReportingIT](src/test/java/com/example/ordermanagement/integration/AdminReportingIT.java) |
 | Commit/rollback-safe business logs, replay/cancellation, real bearer metrics permissions, sanitized health/probes and readiness state | [ObservabilityIT](src/test/java/com/example/ordermanagement/integration/ObservabilityIT.java) |
-| All 25 operations: DTOs, permissions in documentation, success/error statuses, Swagger HTTP assets | [ApiDocumentationIT](src/test/java/com/example/ordermanagement/integration/ApiDocumentationIT.java) |
+| All 26 operations: DTOs, permissions in documentation, success/error statuses, Swagger HTTP assets | [ApiDocumentationIT](src/test/java/com/example/ordermanagement/integration/ApiDocumentationIT.java) |
 
 Rollback tests deliberately fail SQL writes and inspect persisted state after the transaction ends. Controlled concurrency tests observe PostgreSQL `pg_stat_activity.wait_event_type = 'Lock'` before releasing the first transaction. Mockito tests do not prove either behavior; these races do not exhaust all possible schedules.
 
-The [GitHub Actions workflow](.github/workflows/ci.yml) checks Docker, then runs `./mvnw -B -ntp verify -Pintegration` on push/PR with Java 21. It subsequently builds/loads the multi-stage Docker image with Buildx/GitHub cache and runs the isolated production Compose smoke script. The job timeout is 30 minutes; image publication and deployment are disabled. Tests include fresh migration, V1-V10 upgrades to V11 and the production non-superuser/profile checks. The Unix wrapper/shell scripts use LF endings. Local results do not establish that a GitHub Actions run passed.
+The [GitHub Actions workflow](.github/workflows/ci.yml) checks Docker, then runs `./mvnw -B -ntp verify -Pintegration` on push/PR with Java 21. It subsequently builds/loads the multi-stage Docker image with Buildx/GitHub cache and runs the isolated production Compose smoke script. The job timeout is 30 minutes; image publication and deployment are disabled. Tests include fresh migration, V1-V12 upgrades to V13 and the production non-superuser/profile checks. The Unix wrapper/shell scripts use LF endings. Local results do not establish that a GitHub Actions run passed.
 
 Docker Compose smoke verification on **21 November 2026** also built the API with the then-current Dockerfile and ran `scripts/demo.ps1` twice: first on a fresh database, then on the populated database. Both runs completed with stock 22 and seven movements per new keyboard. Headless Chrome rendered the then-current 19 Swagger operations with Authorize. PostgreSQL-only Compose worked without JWT configuration; login and an existing token still worked after recreating the API with bootstrap disabled and its password removed. The isolated verification stack/volume and temporary credentials were cleaned up. These smoke checks are additional to the JUnit count.
 
 Current production tooling verification on **29 November 2026** built `order-management-api:production-verification` (including 530 passing unit/MVC cases inside the builder), then passed `scripts/smoke-production.sh` on Docker Desktop Linux containers / Engine 27.3.1 / Compose 2.30.3. The isolated stack verified UID 10001, read-only API root, loopback API/private DB, disabled production Swagger, protected management routes, V11 migrations, idle graceful stop, persistence across container recreation and a custom-format dump/restore into an isolated database. The smoke script normalizes Windows CLI line endings, inspects actual DB port bindings and accepts SIGTERM exit 143 only alongside a graceful-completion log. `nginx -t` also passed using a temporary self-signed certificate with no network or published port. Evidence: `.cache/portfolio-docker-build.log`, `.cache/portfolio-production-smoke-final.log`, `.cache/production-nginx-check.log`. These checks do not verify a real Linux server, active-request draining under load, public TLS renewal, DNS/firewalls, GitHub Actions execution or production traffic.
+
+Current deployment/demo tooling verification on **6 December 2026** built the Docker image with **559 unit/MVC cases passing inside the builder**, passed production Compose V13 migration/persistence/backup smoke tests, and passed the Nginx TLS auth-limit test. `scripts/check-demo.ps1` passed the complete HTTP demo on both a fresh database and the populated database after API recreation with bootstrap disabled. Both runs ended at stock 22 with seven movements, guarded metadata edits, inventory retries and CONSISTENT reconciliation. Windows empty-POST JSON headers and Docker port-readiness waiting were verified by these checks. This is local Docker Desktop verification, not real-server production experience; a recording script/guide is supplied, not a fabricated video. See [latest evidence](IMPROVEMENTS_2026-12-06.md).
 
 ### CI evidence and coverage
 
@@ -721,6 +726,8 @@ GitHub Actions retains coverage and sanitized JUnit reports for 14 days, includi
 - **Scope:** One application/database, constructor injection, DTO boundaries, explicit Flyway migrations, and targeted indexes. No extra infrastructure is needed for these portfolio features.
 
 ## Current Limitations and Technical Risks
+
+See [SECURITY_REVIEW.md](SECURITY_REVIEW.md) for three remaining Spring advisory matches and support/upgrade limitations. Basic auth throttling applies only through the supplied Nginx proxy; it is not account-based protection.
 
 - **Authentication operations:** No refresh tokens, individual token revocation/logout, password reset, rate limiting, or user/role administration. HS256 uses one environment-provided key; replacing it invalidates all tokens. Production hosting would need HTTPS and secret lifecycle management. Duplicate-email registration intentionally returns 409.
 - **Retry retention:** Order and inventory receipts have no expiry/cleanup. Unkeyed restock and adjustment can apply changes again; reconcile uncertain unkeyed successes before retrying. Keyed inventory retries return their original product snapshot. A live stalled transaction has no application lease takeover; the five-second lock timeout limits waiters, not total transaction duration.
