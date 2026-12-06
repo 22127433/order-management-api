@@ -16,7 +16,7 @@
     <description>Transactional order management with PostgreSQL inventory locking</description>
     <properties>
         <java.version>21</java.version>
-        <springdoc.version>2.10.0</springdoc.version>
+        <springdoc.version>3.2.1</springdoc.version>
         <jacoco.version>0.8.14</jacoco.version>
         <coverage.skip>false</coverage.skip>
         <!-- Compatible maintenance overrides; see SECURITY_REVIEW.md for advisory scope and remaining Spring findings. -->
