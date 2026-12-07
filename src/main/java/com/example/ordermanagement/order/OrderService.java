@@ -165,16 +165,17 @@ public class OrderService {
     }
 
     @Transactional
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('CUSTOMER','ADMIN')")
     public OrderResponse cancel(Long id) {
         return cancel(id, null);
     }
 
     @Transactional
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('CUSTOMER','ADMIN')")
     public OrderResponse cancel(Long id, String reason) {
         reason = new OrderStatusChangeRequest(reason).reason();
         CustomerOrder order = findForUpdate(id);
+        if (!currentUser.isAdmin() && (order.getUser()==null || !order.getUser().getId().equals(currentUser.id()))) { throw new ResourceNotFoundException("Order",id); }
         OrderStatus previous = order.getStatus();
         cancellation.restoreStockAndCancel(order);
         recordTransition(order, previous, reason);

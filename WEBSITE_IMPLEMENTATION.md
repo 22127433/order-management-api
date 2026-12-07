@@ -19,3 +19,10 @@ Subsequent sections record actual verification, not planned capabilities or old 
 - ADMIN SKU inventory endpoints reuse stock movements and durable inventory receipts; legacy Product operations remain single-SKU compatibility endpoints.
 - Focused Maven verification passed 5 unit cases and 4 PostgreSQL cases, including storefront SQL filtering, language fallback and image-file cleanup on transaction rollback. This does not constitute full regression/coverage verification.
 - Aggregate ProductResponse stock is now a long; legacy single-SKU test fixtures were updated accordingly.
+
+## Customer account, cart and COD checkout
+
+- V16 adds profiles, owned addresses, revisioned carts, shipping snapshots and COD records. Only storefront checkout marks new orders VND; legacy/direct API orders retain unknown currency.
+- Checkout claims its user-scoped receipt before locking the cart. The shared OrderService performs SKU stock deductions; shipping/COD, cart clearing and the receipt use the same transaction.
+- CUSTOMER may cancel an owned CREATED order. A database trigger voids uncollected COD in both manual and scheduled cancellation transactions. Delivery and COD collection remain separate.
+- Focused Maven verification passed 46 unit cases and 7 PostgreSQL cases, including two concurrent keyed checkouts, injected COD failure rollback, snapshots, authorization, stale carts and SKU adjustment receipts. Full regression/coverage verification remains pending.
