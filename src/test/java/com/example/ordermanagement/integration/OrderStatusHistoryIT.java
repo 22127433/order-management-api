@@ -294,7 +294,7 @@ class OrderStatusHistoryIT extends AuthenticatedIntegrationTest {
     }
 
     private String token(long id) { return tokens.issue(users.findById(id).orElseThrow()).accessToken(); }
-    private int stock() { return products.getById(productId).stockQuantity(); }
+    private int stock() { return Math.toIntExact(products.getById(productId).stockQuantity()); }
     private CreateOrderRequest orderRequest() { return new CreateOrderRequest(List.of(new CreateOrderRequest.Item(productId, 2))); }
     private List<OrderStatusHistoryResponse> history(long orderId) {
         return orders.statusHistory(orderId, new OrderStatusHistoryQuery(0, 100)).content();

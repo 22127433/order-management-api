@@ -255,7 +255,7 @@ class InventoryManagementIT extends com.example.ordermanagement.support.Authenti
     void movementInsertFailureRollsBackStockProductAndOrder(StockMovementType type) {
         ProductResponse product = product(10);
         OrderResponse order = type == StockMovementType.ORDER_CANCELLATION ? orders.create(request(product.id(), 3)) : null;
-        int before = products.getById(product.id()).stockQuantity();
+        long before = products.getById(product.id()).stockQuantity();
         long count = countMovements();
         long orderCount = jdbc.queryForObject("SELECT count(*) FROM customer_orders", Long.class);
         jdbc.execute("""
@@ -284,7 +284,7 @@ class InventoryManagementIT extends com.example.ordermanagement.support.Authenti
     void stockUpdateFailureRollsBackMovementInserts(StockMovementType type) {
         ProductResponse product = product(10);
         OrderResponse order = type == StockMovementType.ORDER_CANCELLATION ? orders.create(request(product.id(), 3)) : null;
-        int before = products.getById(product.id()).stockQuantity();
+        long before = products.getById(product.id()).stockQuantity();
         var historyBefore = history(product.id());
         jdbc.execute("""
                 CREATE FUNCTION test_reject_inventory_write() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -431,7 +431,7 @@ class InventoryManagementIT extends com.example.ordermanagement.support.Authenti
         OrderResponse order = type == StockMovementType.ORDER_CANCELLATION ? orders.create(request) : null;
         var firstHistory = history(first.id());
         var secondHistory = history(second.id());
-        int stockBefore = products.getById(first.id()).stockQuantity();
+        long stockBefore = products.getById(first.id()).stockQuantity();
         jdbc.execute("""
                 CREATE FUNCTION test_reject_second_movement() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN RAISE EXCEPTION 'Forced second movement failure' USING ERRCODE = '23514'; END; $$
@@ -522,7 +522,7 @@ class InventoryManagementIT extends com.example.ordermanagement.support.Authenti
             previous += movement.quantityDelta();
             assertThat(movement.stockAfter()).isEqualTo(previous);
         }
-        assertThat(products.getById(productId).stockQuantity()).isEqualTo(previous);
+        assertThat(Math.toIntExact(products.getById(productId).stockQuantity())).isEqualTo(previous);
     }
 
     private List<Boolean> overlap(Supplier<Boolean> first, Callable<Boolean> second) throws Exception {

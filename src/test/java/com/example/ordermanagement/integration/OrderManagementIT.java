@@ -245,7 +245,7 @@ class OrderManagementIT extends com.example.ordermanagement.support.Authenticate
                 {"name":"Updated","description":null,"price":12.50}
                 """))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.price").value(12.50));
-        assertThat(productService.getById(id).stockQuantity()).isEqualTo(10);
+        assertThat(Math.toIntExact(productService.getById(id).stockQuantity())).isEqualTo(10);
         assertThat(productService.getById(id).description()).isNull();
 
         mvc.perform(delete("/api/products/{id}", id)).andExpect(status().isConflict());
@@ -354,7 +354,7 @@ class OrderManagementIT extends com.example.ordermanagement.support.Authenticate
         OrderResponse created = orderService.create(request(product.id(), 3));
         advanceTo(created.id(), source);
         OrderResponse before = orderService.getById(created.id());
-        int stockBefore = productService.getById(product.id()).stockQuantity();
+        long stockBefore = productService.getById(product.id()).stockQuantity();
 
         mvc.perform(post("/api/orders/{id}/{action}", created.id(), action))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409));

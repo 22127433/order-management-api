@@ -12,3 +12,10 @@ This document tracks the website expansion separately from the historical API-on
 - Focused verification: 63 unit tests and 2 PostgreSQL tests passed using Maven Wrapper `verify -Pintegration -Dtest=ProductVariantTest,OrderServiceTest,StockMovementTest -Dit.test=CatalogVariantIT -Dcoverage.skip=true -Ddebug=false` on 2026-12-07. Coverage gate was intentionally skipped for this focused run; full regression verification is still pending.
 
 Subsequent sections record actual verification, not planned capabilities or old coverage results.
+
+## Catalog, images and SKU inventory APIs
+
+- Verified image pixels (JPEG/PNG/WebP via ImageIO/TwelveMonkeys) are re-encoded as PNG. Files use generated names outside the application. Rollback cleanup and delayed orphan cleanup address filesystem/DB failure boundaries.
+- ADMIN SKU inventory endpoints reuse stock movements and durable inventory receipts; legacy Product operations remain single-SKU compatibility endpoints.
+- Focused Maven verification passed 5 unit cases and 4 PostgreSQL cases, including storefront SQL filtering, language fallback and image-file cleanup on transaction rollback. This does not constitute full regression/coverage verification.
+- Aggregate ProductResponse stock is now a long; legacy single-SKU test fixtures were updated accordingly.
