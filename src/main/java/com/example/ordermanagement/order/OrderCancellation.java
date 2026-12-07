@@ -33,13 +33,19 @@ public class OrderCancellation {
             locked.put(id, products.findByIdForUpdate(id)
                     .orElseThrow(() -> new ResourceNotFoundException("Product", id)));
         }
-        quantities.forEach((id, quantity) -> locked.get(id).ensureStockCanBeRestored(quantity));
-        quantities.forEach((id, quantity) -> {
-            Product product = locked.get(id);
-            int before = product.getStockQuantity();
-            product.restoreStock(quantity);
-            movements.save(StockMovement.cancellation(product, order, quantity, before));
-        });
+        // Every writer first holds the parent product lock; SKU state is then serialized under it.
+        var selected=order.getItems().stream().sorted(java.util.Comparator.comparing((OrderItem i)->i.getProduct().getId())
+                .thenComparing(i->i.getVariant().getId(),java.util.Comparator.nullsFirst(Long::compareTo))).toList();
+        for(var item:selected) {
+            if((long)item.getVariant().getStockQuantity()+item.getQuantity()>Integer.MAX_VALUE) {
+                throw new com.example.ordermanagement.common.ConflictException("Restoring stock would exceed the limit");
+            }
+        }
+        for(var item:selected) {
+            var variant=item.getVariant();int before=variant.getStockQuantity();variant.adjust(item.getQuantity());
+            movements.save(StockMovement.forVariant(variant,com.example.ordermanagement.inventory.StockMovementType.ORDER_CANCELLATION,
+                item.getQuantity(),before,order,null));
+        }
         order.cancel();
     }
 }

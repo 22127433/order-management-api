@@ -42,6 +42,7 @@ public class OrderService {
     @Transactional
     public OrderResponse create(CreateOrderRequest request) {
         Map<Long, Integer> quantities = OrderRequestNormalizer.quantities(request);
+        if(request.items().stream().anyMatch(i->i.variantId()!=null)) {return createVariants(request,quantities);}
 
         // Every inventory operation locks products in ascending id order to avoid
         // opposite lock acquisition when two orders contain the same products.
@@ -64,6 +65,28 @@ public class OrderService {
         statusHistoryRepository.save(OrderStatusHistory.created(saved, saved.getUser()));
         quantities.forEach((id, quantity) -> stockMovementRepository.save(
                 StockMovement.deduction(products.get(id), saved, quantity, stockBefore.get(id))));
+        CommittedBusinessLog.orderCreated(saved.getId());
+        return OrderResponse.from(saved);
+    }
+
+    private OrderResponse createVariants(CreateOrderRequest request, Map<Long,Integer> quantities) {
+        if(request.items().stream().anyMatch(i->i.variantId()==null)) {throw new com.example.ordermanagement.common.BadRequestException("Do not mix productId and variantId");}
+        Map<Long,Long> parents=new TreeMap<>();
+        quantities.keySet().forEach(id->parents.put(id,productRepository.findProductIdByVariantId(id)
+                .orElseThrow(()->new ResourceNotFoundException("Variant",id))));
+        Map<Long,Product> locked=new TreeMap<>();
+        new java.util.TreeSet<>(parents.values()).forEach(id->locked.put(id,productRepository.findByIdForUpdate(id)
+                .orElseThrow(()->new ResourceNotFoundException("Product",id))));
+        Map<Long,com.example.ordermanagement.product.ProductVariant> selected=new TreeMap<>();
+        parents.forEach((id,parent)->selected.put(id,locked.get(parent).getVariants().stream().filter(v->id.equals(v.getId())).findFirst().orElseThrow()));
+        selected.forEach((id,v)->{v.ensureSellable();v.ensureAvailable(quantities.get(id));});
+        CustomerOrder order=CustomerOrder.create(users.getReferenceById(currentUser.id()));
+        Map<Long,Integer> before=new TreeMap<>();
+        selected.forEach((id,v)->{before.put(id,v.getStockQuantity());v.adjust(-quantities.get(id));order.addVariant(v,quantities.get(id));});
+        CustomerOrder saved=orderRepository.save(order);
+        statusHistoryRepository.save(OrderStatusHistory.created(saved,saved.getUser()));
+        selected.forEach((id,v)->stockMovementRepository.save(StockMovement.forVariant(v,
+            com.example.ordermanagement.inventory.StockMovementType.ORDER_DEDUCTION,-quantities.get(id),before.get(id),saved,null)));
         CommittedBusinessLog.orderCreated(saved.getId());
         return OrderResponse.from(saved);
     }

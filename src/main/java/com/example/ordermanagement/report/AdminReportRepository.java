@@ -36,9 +36,9 @@ public class AdminReportRepository {
             GROUP BY p.id,p.name,p.active ORDER BY delivered_quantity DESC,p.id ASC LIMIT :limit
             """;
     public static final String LOW_STOCK_SQL = """
-            SELECT id,name,stock_quantity,active FROM products
-            WHERE active=:active AND stock_quantity <= :threshold
-            ORDER BY stock_quantity ASC,id ASC LIMIT :limit
+            SELECT p.id,p.name,v.stock_quantity,p.active FROM products p JOIN LATERAL (SELECT coalesce(sum(stock_quantity),0)::integer stock_quantity FROM product_variants WHERE product_id=p.id) v ON true
+            WHERE p.active=:active AND stock_quantity <= :threshold
+            ORDER BY stock_quantity ASC,p.id ASC LIMIT :limit
             """;
     public static final String ADJUSTMENTS_SQL = """
             WITH totals AS (

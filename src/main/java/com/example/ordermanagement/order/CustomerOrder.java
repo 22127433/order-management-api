@@ -70,6 +70,12 @@ public class CustomerOrder {
         totalAmount = totalAmount.add(item.getSubtotal());
     }
 
+    public void addVariant(com.example.ordermanagement.product.ProductVariant variant, int quantity) {
+        if (id!=null || status!=OrderStatus.CREATED) { throw new IllegalStateException("Order is already persisted"); }
+        OrderItem item=new OrderItem(this, variant, quantity);
+        items.add(item); totalAmount=totalAmount.add(item.getSubtotal());
+    }
+
     public void ensureCancellable() {
         if (status == OrderStatus.CANCELLED) {
             throw new ConflictException("Order " + id + " is already cancelled");

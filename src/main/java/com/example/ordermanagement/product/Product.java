@@ -23,11 +23,16 @@ public class Product {
     @Column(length = 2000)
     private String description;
 
-    @Column(nullable = false, precision = 19, scale = 2)
+    @org.hibernate.annotations.Formula("(select min(v.price) from product_variants v where v.product_id=id)")
     private BigDecimal price;
 
-    @Column(nullable = false)
-    private int stockQuantity;
+    @org.hibernate.annotations.Formula("(select coalesce(sum(v.stock_quantity),0) from product_variants v where v.product_id=id)")
+    private long stockQuantity;
+
+    @jakarta.persistence.OneToMany(mappedBy="product", cascade=jakarta.persistence.CascadeType.ALL)
+    @jakarta.persistence.OrderBy("id ASC")
+    @org.hibernate.annotations.BatchSize(size=100)
+    private java.util.List<ProductVariant> variants = new java.util.ArrayList<>();
 
     @Column(nullable = false)
     private boolean active = true;
@@ -42,7 +47,7 @@ public class Product {
             throw new IllegalArgumentException("Invalid product data");
         }
         applyMetadata(name, description, price);
-        this.stockQuantity = stockQuantity;
+        variants.add(new ProductVariant(this, price, stockQuantity));
     }
 
     public void updateMetadata(String name, String description, BigDecimal price) {
@@ -50,6 +55,7 @@ public class Product {
             throw new ConflictException("Product metadata revision limit reached");
         }
         applyMetadata(name, description, price);
+        defaultVariant().setPrice(price);
         metadataRevision++;
     }
 
@@ -71,66 +77,36 @@ public class Product {
         this.price = normalizedPrice;
     }
 
-    public void ensureStockAvailable(int quantity) {
-        requirePositiveQuantity(quantity);
-        if (stockQuantity < quantity) {
-            throw new ConflictException("Insufficient stock for product " + id
-                    + ": requested " + quantity + ", available " + stockQuantity);
-        }
+    public void updateCatalogMetadata(String name, String description) { this.name=name.strip(); this.description=description; if(metadataRevision==Long.MAX_VALUE) { throw new ConflictException("Metadata revision overflow"); } metadataRevision++; }
+    public ProductVariant defaultVariant() {
+        if (variants.size()!=1) { throw new ConflictException("Select a variant for this product"); }
+        return variants.getFirst();
     }
-
+    public java.util.List<ProductVariant> getVariants() { return java.util.Collections.unmodifiableList(variants); }
+    public void addVariant(ProductVariant variant) { variants.add(variant); }
+    public void ensureStockAvailable(int quantity) { defaultVariant().ensureAvailable(quantity); }
     public void ensureActive() {
-        if (!active) {
-            throw new ConflictException("Product " + id + " is inactive and cannot be ordered");
-        }
+        if (!active) { throw new ConflictException("Product " + id + " is inactive and cannot be ordered"); }
     }
-
-    public void changeAvailability(boolean active) {
-        this.active = active;
-    }
-
-    public void deductStock(int quantity) {
-        ensureStockAvailable(quantity);
-        stockQuantity -= quantity;
-    }
-
+    public void changeAvailability(boolean active) { this.active=active; }
+    public void deductStock(int quantity) { defaultVariant().ensureAvailable(quantity); defaultVariant().adjust(-quantity); }
     public void ensureStockCanBeRestored(int quantity) {
-        requirePositiveQuantity(quantity);
-        if ((long) stockQuantity + quantity > Integer.MAX_VALUE) {
+        if (quantity<=0) { throw new IllegalArgumentException("Quantity must be positive"); }
+        if ((long)defaultVariant().getStockQuantity()+quantity>Integer.MAX_VALUE) {
             throw new ConflictException("Restoring stock would exceed the limit for product " + id);
         }
     }
-
-    public void restoreStock(int quantity) {
-        ensureStockCanBeRestored(quantity);
-        stockQuantity += quantity;
-    }
-
+    public void restoreStock(int quantity) { ensureStockCanBeRestored(quantity); defaultVariant().adjust(quantity); }
     public void adjustStock(int delta) {
-        if (delta == 0) {
-            throw new IllegalArgumentException("Stock adjustment delta must not be zero");
-        }
-        long adjusted = (long) stockQuantity + delta;
-        if (adjusted < 0) {
-            throw new ConflictException("Stock adjustment would make stock negative for product " + id);
-        }
-        if (adjusted > Integer.MAX_VALUE) {
-            throw new ConflictException("Stock adjustment would exceed the limit for product " + id);
-        }
-        stockQuantity = (int) adjusted;
-    }
-
-    private void requirePositiveQuantity(int quantity) {
-        if (quantity <= 0) {
-            throw new IllegalArgumentException("Quantity must be positive");
-        }
+        if (delta==0) { throw new IllegalArgumentException("Stock adjustment delta must not be zero"); }
+        defaultVariant().adjust(delta);
     }
 
     public Long getId() { return id; }
     public String getName() { return name; }
     public String getDescription() { return description; }
-    public BigDecimal getPrice() { return price; }
-    public int getStockQuantity() { return stockQuantity; }
+    public BigDecimal getPrice() { return variants.isEmpty() ? price : variants.stream().map(ProductVariant::getPrice).min(BigDecimal::compareTo).orElseThrow(); }
+    public int getStockQuantity() { return defaultVariant().getStockQuantity(); }
     public boolean isActive() { return active; }
     public long getMetadataRevision() { return metadataRevision; }
 }

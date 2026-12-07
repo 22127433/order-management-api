@@ -14,6 +14,11 @@ public record CreateOrderRequest(
         @Schema(description = "1–100 non-null items; duplicate product IDs return 400")
         @NotEmpty @Size(max = 100) List<@NotNull @Valid Item> items) {
     @Schema(name = "CreateOrderItem", description = "One distinct product to purchase")
-    public record Item(@Schema(example = "1") @NotNull @Positive Long productId,
-                       @Schema(example = "2") @NotNull @Positive @Max(1_000_000) Integer quantity) { }
+    public record Item(@Schema(example = "1") @Positive Long productId,
+                       @Schema(example = "2") @NotNull @Positive @Max(1_000_000) Integer quantity, @Positive Long variantId) {
+        public Item(Long productId, Integer quantity) { this(productId,quantity,null); }
+        @jakarta.validation.constraints.AssertTrue(message="Supply exactly one of productId or variantId")
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isSelectionValid() { return (productId==null)!=(variantId==null); }
+    }
 }

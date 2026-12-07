@@ -28,6 +28,10 @@ public class StockMovement {
     @JoinColumn(name = "product_id", nullable = false, updatable = false)
     private Product product;
 
+    @ManyToOne(fetch=FetchType.LAZY, optional=false)
+    @JoinColumn(name="variant_id", nullable=false, updatable=false)
+    private com.example.ordermanagement.product.ProductVariant variant;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "movement_type", nullable = false, length = 30, updatable = false)
     private StockMovementType type;
@@ -55,18 +59,27 @@ public class StockMovement {
 
     private StockMovement(Product product, StockMovementType type, int delta, int before,
                           CustomerOrder order, String reason) {
-        if (product == null || before < 0 || (long) before + delta != product.getStockQuantity()) {
+        this(requireProduct(product).defaultVariant(), type, delta, before, order, reason);
+    }
+
+    private StockMovement(com.example.ordermanagement.product.ProductVariant variant, StockMovementType type, int delta, int before,
+                          CustomerOrder order, String reason) {
+        Product product=variant.getProduct();
+        if (product == null || before < 0 || (long) before + delta != variant.getStockQuantity()) {
             throw new IllegalArgumentException("Movement must match the stock change");
         }
         this.product = product;
+        this.variant = variant;
         this.type = type;
         this.quantityDelta = delta;
         this.stockBefore = before;
-        this.stockAfter = product.getStockQuantity();
+        this.stockAfter = variant.getStockQuantity();
         this.referenceOrder = order;
         this.reason = reason;
         this.createdAt = Instant.now();
     }
+
+    private static Product requireProduct(Product p) { if(p==null) {throw new IllegalArgumentException("Product is required");} return p; }
 
     public static StockMovement initial(Product product) {
         return new StockMovement(product, StockMovementType.INITIAL_STOCK,
@@ -102,6 +115,12 @@ public class StockMovement {
             throw new IllegalArgumentException("Order movements require an order and positive quantity");
         }
     }
+
+    public static StockMovement forVariant(com.example.ordermanagement.product.ProductVariant variant,
+            StockMovementType type, int delta, int before, CustomerOrder order, String reason) {
+        return new StockMovement(variant,type,delta,before,order,reason);
+    }
+    public com.example.ordermanagement.product.ProductVariant getVariant() { return variant; }
 
     public Long getId() { return id; }
     public Product getProduct() { return product; }

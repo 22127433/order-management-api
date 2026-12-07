@@ -42,6 +42,7 @@ public class SecurityConfig {
                                 "/actuator/health/readiness").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/metrics", "/actuator/metrics/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/products", "/api/products/{id}").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/categories", "/api/catalog/**", "/api/shop-config").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/products", "/api/products/{id}").permitAll()
                         .requestMatchers("/api/products", "/api/products/**").hasRole("ADMIN")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")

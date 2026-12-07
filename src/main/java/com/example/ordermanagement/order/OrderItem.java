@@ -15,7 +15,7 @@ import java.math.BigDecimal;
 
 @Entity
 @Table(name = "order_items", uniqueConstraints =
-        @UniqueConstraint(name = "uk_order_items_order_product", columnNames = {"order_id", "product_id"}))
+        @UniqueConstraint(name = "uk_order_items_order_variant", columnNames = {"order_id", "variant_id"}))
 public class OrderItem {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -29,6 +29,10 @@ public class OrderItem {
     @JoinColumn(name = "product_id", nullable = false, updatable = false)
     private Product product;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name="variant_id", nullable=false, updatable=false)
+    private com.example.ordermanagement.product.ProductVariant variant;
+
     @Column(nullable = false, updatable = false)
     private int quantity;
 
@@ -41,16 +45,23 @@ public class OrderItem {
     protected OrderItem() { }
 
     OrderItem(CustomerOrder order, Product product, int quantity) {
+        this(order, product.defaultVariant(), quantity);
+    }
+
+    OrderItem(CustomerOrder order, com.example.ordermanagement.product.ProductVariant variant, int quantity) {
+        Product product=variant.getProduct();
         if (quantity <= 0 || quantity > 1_000_000) {
             throw new IllegalArgumentException("Quantity must be between 1 and 1000000");
         }
         this.order = order;
         this.product = product;
+        this.variant = variant;
         this.quantity = quantity;
-        this.unitPrice = product.getPrice();
+        this.unitPrice = variant.getPrice();
         this.subtotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
     }
 
+    public com.example.ordermanagement.product.ProductVariant getVariant() { return variant; }
     public Long getId() { return id; }
     public Product getProduct() { return product; }
     public int getQuantity() { return quantity; }

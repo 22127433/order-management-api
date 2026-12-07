@@ -14,4 +14,6 @@ public interface ProductRepository extends JpaRepository<Product, Long>, JpaSpec
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Product p where p.id = :id")
     Optional<Product> findByIdForUpdate(@Param("id") Long id);
+    @org.springframework.data.jpa.repository.Query("select v.product.id from ProductVariant v where v.id=:id")
+    java.util.Optional<Long> findProductIdByVariantId(@org.springframework.data.repository.query.Param("id") Long id);
 }

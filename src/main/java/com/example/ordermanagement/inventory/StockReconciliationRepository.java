@@ -20,8 +20,8 @@ public class StockReconciliationRepository {
                 count(*) FILTER (WHERE m.previous_after IS NOT NULL AND m.previous_after<>m.stock_before) AS chain_breaks,
                 count(*) FILTER (WHERE m.stock_before::bigint+m.quantity_delta::bigint<>m.stock_after::bigint) AS invalid_balances,
                 max(m.stock_after) FILTER (WHERE m.reverse_ordinal=1) AS latest_stock
-            FROM products p LEFT JOIN movement_chain m ON true
-            WHERE p.id=? GROUP BY p.id,p.stock_quantity
+            FROM product_variants p LEFT JOIN movement_chain m ON true
+            WHERE p.product_id=? GROUP BY p.id,p.stock_quantity
             """;
     private final JdbcTemplate jdbc;
 
