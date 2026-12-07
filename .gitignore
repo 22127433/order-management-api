@@ -8,6 +8,13 @@ __pycache__/
 backups/
 *.dump
 *.dump.tmp
+node_modules/
+*.tsbuildinfo
+frontend/dist/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+uploads/
 .env.restore
 
 # Local environment files; keep the safe template versionable

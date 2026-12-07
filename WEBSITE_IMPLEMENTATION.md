@@ -33,3 +33,10 @@ Subsequent sections record actual verification, not planned capabilities or old 
 - Cookie authentication endpoints require a same-origin CSRF header/cookie pair. Refresh cookies are HttpOnly/SameSite=Strict and Secure by default in production; loopback HTTP Compose explicitly disables Secure.
 - Clean focused Maven verification passed 3 unit cases and 4 PostgreSQL/security cases (rotation, reuse, expiry without sleeping, logout, missing CSRF, hostile Origin and actual double-submit cookies).
 - An IDE compiler had emitted an error stub into target during an earlier incremental run. Verification was repeated with `clean`; a local ignored VS Code setting disables automatic compilation while Maven owns target.
+
+## React customer and ADMIN interfaces
+
+- Added responsive storefront, SKU selection, Vietnamese/English UI, login/register, account/address book, cart, COD checkout and owned order tracking/cancellation.
+- ADMIN pages manage products/translations/categories/options/variants/images, stock changes/history/reconciliation, fulfillment/COD and VND report summaries.
+- Access JWTs stay in memory. Checkout and inventory retries preserve the original attempted payload/key within the current page. No automatic mutation retries are enabled.
+- Actual host checks: ESLint, TypeScript/Vite production build and 4 Testing Library/Vitest cases passed. Browser end-to-end verification and Docker packaging are subsequent checks, not implied by component tests.
