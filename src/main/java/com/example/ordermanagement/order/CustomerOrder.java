@@ -39,6 +39,9 @@ public class CustomerOrder {
 
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
+    @Column(length=3) private String currency;
+    @Column(precision=25,scale=2) private BigDecimal shippingFee;
+    @Column(precision=25,scale=2) private BigDecimal payableAmount;
 
     // Nullable only for data created before authentication was introduced; no cascade to users.
     @ManyToOne(fetch = FetchType.LAZY)
@@ -112,6 +115,7 @@ public class CustomerOrder {
     }
 
     public Long getId() { return id; }
+    public String getCurrency() { return currency; }
     public OrderStatus getStatus() { return status; }
     public BigDecimal getTotalAmount() { return totalAmount; }
     public Instant getCreatedAt() { return createdAt; }

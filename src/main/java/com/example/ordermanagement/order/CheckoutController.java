@@ -17,6 +17,6 @@ public class CheckoutController {
         var result=checkout.checkout(key,request);
         return ResponseEntity.status(result.replayed()?HttpStatus.OK:HttpStatus.CREATED).header("Idempotency-Replayed",Boolean.toString(result.replayed())).location(java.net.URI.create("/api/orders/"+result.response().order().id())).body(result.response());
     }
-    @GetMapping("/api/orders/{id}/fulfillment") public CheckoutService.Fulfillment get(@PathVariable Long id){return checkout.detail(id);}
+    @GetMapping("/api/orders/{id}/fulfillment") public CheckoutService.Fulfillment get(@PathVariable Long id,@RequestParam(defaultValue="vi") String lang){return checkout.detail(id,lang);}
     @PostMapping("/api/admin/orders/{id}/cod/collect") public CheckoutService.Fulfillment collect(@PathVariable Long id){return checkout.collect(id);}
 }

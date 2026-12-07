@@ -47,6 +47,11 @@ services:
       BOOTSTRAP_ADMIN_ENABLED: ${BOOTSTRAP_ADMIN_ENABLED:-false}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BROWSER_COOKIE_SECURE: ${BROWSER_COOKIE_SECURE:-true}
+      SHOP_SHIPPING_FEE: ${SHOP_SHIPPING_FEE:-30000}
+      IMAGE_STORAGE_DIRECTORY: /app/uploads
+    volumes:
+      - product_images:/app/uploads
     ports:
       - "127.0.0.1:${SERVER_PORT:-8080}:8080"
     depends_on:
@@ -75,3 +80,4 @@ services:
 
 volumes:
   postgres_data:
+  product_images:

@@ -1,4 +1,6 @@
 target
+frontend
+uploads
 backups
 *.dump
 *.dump.tmp

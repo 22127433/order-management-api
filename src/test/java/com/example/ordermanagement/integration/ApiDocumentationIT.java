@@ -85,7 +85,7 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
                 "/api/admin/reports/sales/top-products", "/api/admin/reports/inventory/low-stock", "/api/admin/reports/inventory/adjustments")) {
             assertThat(spec.path("paths").has(path)).as(path).isTrue();
         }
-        assertThat(spec.path("paths").size()).isEqualTo(22);
+        assertThat(spec.path("paths").size()).isEqualTo(59);
         int operations = 0;
         for (JsonNode path : spec.path("paths")) {
             for (JsonNode operation : path) {
@@ -97,7 +97,7 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
                 }
             }
         }
-        assertThat(operations).isEqualTo(26);
+        assertThat(operations).isEqualTo(69);
         assertReferencesResolve(spec, spec);
     }
 
@@ -145,7 +145,7 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
             assertThat(listing.path("responses").has(code)).as(code).isTrue();
         }
         JsonNode summary = spec.at("/components/schemas/OrderSummaryResponse/properties");
-        assertThat(summary.size()).isEqualTo(4);
+        assertThat(summary.size()).isEqualTo(5);
         assertThat(summary.has("items")).isFalse();
         assertThat(summary.has("userId")).isFalse();
     }

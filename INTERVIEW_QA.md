@@ -1,5 +1,7 @@
 # Câu hỏi phỏng vấn bám sát Order Management API
 
+> B?i c?nh l?ch s?: ph?n API b?n d??i ???c vi?t tr??c ??t m? r?ng website ng?y 07/12/2026. C?c m? t? ?ch?a c? profile/refresh token/frontend?, s? b?ng, s? test v? quy?n h?y ??n trong ph?n c? kh?ng ??i di?n phi?n b?n m?i. ??c [WEBSITE_INTERVIEW_PREP.md](WEBSITE_INTERVIEW_PREP.md), [README](README.md) v? [b?ng ch?ng m?i](WEBSITE_IMPLEMENTATION.md) tr??c khi d?ng ?? ph?ng v?n.
+
 Tài liệu trả lời ngắn dựa trên implementation hiện tại. Xem [INTERVIEW_PREP.md](INTERVIEW_PREP.md) để học nền tảng, [README](README.md) để chạy demo và [kiểm chứng 06/12/2026](IMPROVEMENTS_2026-12-06.md) để xem bằng chứng mới và [review tháng 11](PORTFOLIO_REVIEW.md) để xem lịch sử. Không nhận đã vận hành production, có payment hoặc đạt một mức throughput/coverage chưa đo.
 
 ## Kiến trúc và thiết kế

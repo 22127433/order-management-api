@@ -11,7 +11,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -56,6 +56,24 @@ jobs:
       - name: Fresh and populated database HTTP portfolio demos
         shell: pwsh
         run: ./scripts/check-demo.ps1 -Image order-management-api:ci
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Frontend lint, component tests and production build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run format:check
+          npm run lint
+          npm test
+          npm run build
+      - name: Build non-root website image
+        run: docker build -t order-management-web:ci frontend
+      - name: Isolated customer and ADMIN browser workflows
+        shell: pwsh
+        run: ./scripts/check-website.ps1 -SkipBuild -ApiImage order-management-api:ci -WebImage order-management-web:ci
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

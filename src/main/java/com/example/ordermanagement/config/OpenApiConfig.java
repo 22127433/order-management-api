@@ -28,7 +28,42 @@ public class OpenApiConfig {
     OpenApiCustomizer correlationDocumentation() {
         return api -> {
             api.getComponents().getResponses().values().forEach(this::addCorrelationHeader);
-            api.getPaths().values().forEach(path -> path.readOperations().forEach(operation -> {
+            api.getPaths().forEach((route,path) -> path.readOperationsMap().forEach((method,operation) -> {
+                if(operation.getSummary()==null || operation.getSummary().isBlank()) {
+                    operation.setSummary(method.name()+" "+route);
+                }
+                operation.getResponses().putIfAbsent("400",new ApiResponse().$ref("#/components/responses/BadRequest"));
+                operation.getResponses().putIfAbsent("500",new ApiResponse().$ref("#/components/responses/InternalError"));
+                boolean publicRead=method==io.swagger.v3.oas.models.PathItem.HttpMethod.GET &&
+                        (route.equals("/api/categories") || route.startsWith("/api/catalog/") || route.equals("/api/shop-config"));
+                if(publicRead) {operation.setSecurity(List.of());}
+                boolean protectedOperation=!publicRead&&!route.startsWith("/api/auth/")&&!(route.equals("/api/products")&&method==io.swagger.v3.oas.models.PathItem.HttpMethod.GET)
+                        &&!(route.equals("/api/products/{id}")&&method==io.swagger.v3.oas.models.PathItem.HttpMethod.GET);
+                if(protectedOperation){
+                    operation.getResponses().putIfAbsent("401",new ApiResponse().$ref("#/components/responses/Unauthorized"));
+                    operation.getResponses().putIfAbsent("403",new ApiResponse().$ref("#/components/responses/Forbidden"));
+                }
+                if(route.startsWith("/api/admin/")) {
+                    if(operation.getDescription()==null) {operation.setDescription("ADMIN only. Filtering and aggregation run in PostgreSQL where applicable.");}
+                    operation.getResponses().putIfAbsent("401",new ApiResponse().$ref("#/components/responses/Unauthorized"));
+                    operation.getResponses().putIfAbsent("403",new ApiResponse().$ref("#/components/responses/Forbidden"));
+                }
+                if(route.equals("/api/checkout")) {
+                    for(String code:List.of("200","201")) {operation.getResponses().put(code,new ApiResponse()
+                        .description(code.equals("201")?"Created with shipping/COD snapshot":"Original checkout replay")
+                        .content(new Content().addMediaType("application/json",new MediaType().schema(new Schema<>().$ref("#/components/schemas/Fulfillment")))));}
+                    operation.getResponses().put("409",new ApiResponse().$ref("#/components/responses/Conflict"));
+                }
+                if(route.equals("/api/auth/refresh")) {
+                    operation.getResponses().put("200",new ApiResponse().description("Rotated refresh cookie and access token")
+                        .content(new Content().addMediaType("application/json",new MediaType().schema(new Schema<>().$ref("#/components/schemas/TokenResponse")))));
+                    operation.getResponses().put("401",new ApiResponse().$ref("#/components/responses/Unauthorized"));
+                }
+                if(List.of("/api/auth/web/login","/api/auth/refresh","/api/auth/logout").contains(route)){
+                    operation.addParametersItem(new Parameter().in("header").name("X-XSRF-TOKEN").required(true)
+                        .description("First GET /api/auth/csrf; copy its XSRF-TOKEN cookie value into this header. REFRESH_TOKEN stays HttpOnly.").schema(new StringSchema()));
+                    operation.getResponses().putIfAbsent("403",new ApiResponse().$ref("#/components/responses/Forbidden"));
+                }
                 operation.addParametersItem(new Parameter()
                         .in("header").name("X-Correlation-ID").required(false)
                         .description("Optional canonical UUID for request diagnostics, independent of Idempotency-Key. "

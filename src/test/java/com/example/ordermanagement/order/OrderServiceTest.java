@@ -129,6 +129,14 @@ class OrderServiceTest {
         locks.verify(productRepository).findByIdForUpdate(1L);
         locks.verify(productRepository).findByIdForUpdate(2L);
         verifyNoInteractions(orderRepository, stockMovementRepository, statusHistoryRepository);
+
+        inactive.changeAvailability(true);
+        inactive.defaultVariant().configure("DISABLED-SKU", "", new BigDecimal("2.00"), false);
+        assertThatThrownBy(() -> service.create(request(item(2L, 1), item(1L, 1))))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("inactive");
+        assertThat(first.getStockQuantity()).isEqualTo(5);
+        assertThat(inactive.getStockQuantity()).isEqualTo(5);
+        verifyNoInteractions(orderRepository, stockMovementRepository, statusHistoryRepository);
     }
 
     @Test

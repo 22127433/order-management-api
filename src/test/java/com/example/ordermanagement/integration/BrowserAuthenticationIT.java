@@ -46,4 +46,16 @@ class BrowserAuthenticationIT extends com.example.ordermanagement.support.Authen
         assertThat(response.getHeaders("Set-Cookie")).anySatisfy(value->assertThat(value).contains("HttpOnly","SameSite=Strict","Path=/api/auth"));
         assertThat(response.getContentAsString()).contains("accessToken").doesNotContain("refreshToken");
     }
+    @Test void encodedRouteStillRequiresCsrf() throws Exception {
+        mvc.perform(post(java.net.URI.create("/api/auth/%72efresh"))).andExpect(status().isForbidden());
+    }
+    @Test void concurrentRotationAndLogoutNeverLeaveAnActiveFamily() throws Exception {
+        var token=sessions.issue(adminId);var start=new java.util.concurrent.CountDownLatch(1);var executor=authenticatedExecutor(2);
+        try{
+            var a=executor.submit(()->{start.await(5,java.util.concurrent.TimeUnit.SECONDS);return sessions.rotate(token.refreshToken());});
+            var b=executor.submit(()->{start.await(5,java.util.concurrent.TimeUnit.SECONDS);sessions.revoke(token.refreshToken());return true;});
+            start.countDown();a.get(20,java.util.concurrent.TimeUnit.SECONDS);b.get(20,java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM refresh_tokens WHERE NOT revoked",Long.class)).isZero();
+        }finally{executor.shutdownNow();}
+    }
 }

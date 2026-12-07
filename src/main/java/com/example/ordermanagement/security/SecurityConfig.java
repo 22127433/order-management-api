@@ -23,6 +23,7 @@ public class SecurityConfig {
             @org.springframework.beans.factory.annotation.Value("${app.browser.cookie-secure:false}") boolean cookieSecure) throws Exception {
         SecurityErrorHandler errors = new SecurityErrorHandler(mapper);
         var csrfTokens=org.springframework.security.web.csrf.CookieCsrfTokenRepository.withHttpOnlyFalse();
+        var csrfPath=new org.springframework.web.util.UrlPathHelper();
         csrfTokens.setCookieCustomizer(cookie->cookie.sameSite("Strict").secure(cookieSecure));
         JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
         authorities.setAuthoritiesClaimName("role");
@@ -34,7 +35,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf
                     .csrfTokenRepository(csrfTokens)
                     .csrfTokenRequestHandler(new org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler())
-                    .requireCsrfProtectionMatcher(request -> java.util.Set.of("/api/auth/web/login","/api/auth/refresh","/api/auth/logout").contains(request.getRequestURI().substring(request.getContextPath().length()))
+                    .requireCsrfProtectionMatcher(request -> java.util.Set.of("/api/auth/web/login","/api/auth/refresh","/api/auth/logout").contains(csrfPath.getPathWithinApplication(request))
                         && !java.util.Set.of("GET","HEAD","OPTIONS","TRACE").contains(request.getMethod())))
                 .formLogin(form -> form.disable()).httpBasic(basic -> basic.disable())
                 .logout(logout -> logout.disable()).requestCache(cache -> cache.disable())

@@ -40,3 +40,71 @@ Subsequent sections record actual verification, not planned capabilities or old 
 - ADMIN pages manage products/translations/categories/options/variants/images, stock changes/history/reconciliation, fulfillment/COD and VND report summaries.
 - Access JWTs stay in memory. Checkout and inventory retries preserve the original attempted payload/key within the current page. No automatic mutation retries are enabled.
 - Actual host checks: ESLint, TypeScript/Vite production build and 4 Testing Library/Vitest cases passed. Browser end-to-end verification and Docker packaging are subsequent checks, not implied by component tests.
+
+
+## Final packaging and regression fixes
+
+- Added standalone `compose.website.yaml`: PostgreSQL, non-root API and static Nginx UI, same-origin routing, private DB/API, persistent DB/image volumes and sanitized proxy logs. The old database-only/local API flow remains available.
+- Added safe Windows initialization, explicit loopback-only demo seeding and an isolated browser/recreation checker. CI now verifies backend/PostgreSQL, both Docker images, frontend formatting/lint/tests/build and the browser workflow.
+- Updated README/ERD, HTTP examples, deployment/backup guidance, contributor rules and Vietnamese website interview questions. Historical API-only verification documents are explicitly marked as historical.
+- Fixed regression fixtures to use real SKU rows and SKU-targeted fault injection. Migration-specific tests still exercise the historical target versions; comprehensive upgrade tests cover each V1?V13 baseline through V18 without rewriting original migrations.
+- Fixed legacy productId order creation to reject a disabled default SKU after locking, not just an inactive parent.
+- Fixed stale Vietnamese translations after legacy Product metadata updates, exact large browser totals, default order date-filter round trips and authenticated image retrieval for inactive ADMIN products. Unavailable card images fall back to the built-in illustration.
+- Fixed refresh-family lock ordering with a PostgreSQL transaction advisory lock before token row locks. No distributed token service or in-memory idempotency store was introduced.
+- Made public shop configuration explicitly public at both the HTTP and method-security layers; checkout and account operations remain protected.
+
+### Database/query decisions
+
+The new schema has 23 business tables and 18 versioned migrations. Parent/SKU foreign keys prevent an item or movement from referencing a variant under the wrong Product. Unique constraints protect SKU codes, combinations, cart SKU lines and receipts. Customer delivery and item monetary values are independent snapshots; catalog names displayed on order lines are current metadata.
+
+Catalog filtering/count/page use SQL projections and LIMIT/OFFSET. Detail uses batched option/value/variant/image queries rather than one query per SKU. All stock writers retain the parent Product lock, then ascending SKU locks; this deliberately serializes different SKUs under one parent. Current parent price aggregation is not a simple range scan on a variant price index. V18 removes that unused standalone index; the parent/SKU association index remains useful. The PostgreSQL search/report/reconciliation tests generate EXPLAIN ANALYZE artifacts under ignored `target/` on representative synthetic fixtures. These are query-plan observations, not production throughput benchmarks.
+
+Checkout obtains its user-scoped unique receipt claim before Cart. It verifies the revision, owned address and current SKU prices/availability, then writes order/items/stock/movements/status history/shipping/COD/cart/receipt in one transaction. Stored successful retries are read before the now-empty cart. Failed claims/writes roll back; receipt retention remains indefinite. Product/SKU availability, confirm/cancel/expiration and COD collection are serialized through the existing row-lock strategy.
+
+### Compatibility and deliberate limits
+
+- Existing Product stock and metadata/price operations require a single SKU; multi-SKU catalog/inventory operations select a variant. Public `/api/products` remains the old contract; the new website uses VND-confirmed `/api/catalog/products`.
+- Direct low-level order creation remains available for API compatibility and does not supply a website address/COD record or infer historical currency. Storefront checkout creates VND orders with explicit item value, shipping and payable amount.
+- New monetary totals/line values are decimal strings for browser precision. The old nested OrderResponse retains numeric money. No old order amount or successful legacy receipt is converted.
+- Filesystem and DB are separate resources. Rollback/after-commit cleanup and delayed orphan removal reduce leftovers; operators must back up/restore matching DB and image archives.
+- Categories/options are intentionally basic; option structure changes require deactivating confirmed SKUs first. There is no variant deletion that destroys inventory/order history.
+- Cancelling after manual restocks have filled the integer stock capacity can return 409; no stock is truncated. Reconciliation is diagnostic and never fabricates missing historical movements.
+- Refresh reuse revokes its family; simultaneous tabs can require sign-in again. Logout does not instantly revoke an unexpired access JWT. Password reset/email verification are not implemented.
+- Known Spring advisory matches remain documented in SECURITY_REVIEW. Internet-facing production deployment, real certificate renewal/firewall behavior and production capacity have not been verified or claimed.
+
+### Phase commits
+
+| Phase | Commit |
+| --- | --- |
+| Catalog and SKU migration | `9f724a2` |
+| Images and SKU inventory | `28aa74a` |
+| Customer, cart and COD checkout | `41f7e5f` |
+| Browser refresh/CSRF | `710ed20` |
+| Customer and ADMIN React UI | `124f9e4` |
+| Packaging, regression verification and documentation | Separate final commit after verification |
+
+
+## Verified release checks ? 2026-12-07
+
+The final clean Maven Wrapper run used Java 21 and real PostgreSQL 17 Testcontainers:
+
+```powershell
+.\mvnw.cmd clean verify -Pintegration
+```
+
+The local command additionally selected an ignored Maven cache and disabled verbose debug logging; it did not skip tests or relax coverage. It completed **BUILD SUCCESS** at 21:31:07 +07:00. Surefire/Failsafe XML reports contain **903 executions across 52 classes**: 310 unit + 256 MVC/security + 337 PostgreSQL integration, with zero failures/errors/skips. JaCoCo measured **1,594/1,637 lines (97.37%)** and **813/994 branches (81.79%)**, passing the existing 90%/80% gate. Counts and coverage describe this source snapshot, not the historical API-only release or production workload.
+
+PostgreSQL checks include old-baseline migration preservation, real last-unit lock waiting, multi-SKU cancellation, keyed parallel checkout, stale carts, injected rollback across checkout records, owner/role checks, decimal-string money beyond JavaScript safe integers, refresh rotation/reuse/CSRF and image rollback cleanup. Existing lifecycle/expiration/idempotency/reporting regressions were retained.
+
+Frontend host/image checks passed Prettier, ESLint, TypeScript/Vite production build and **7 Vitest/Testing Library cases**. Both Docker images built successfully; the API image build also ran all 566 unit/MVC/security cases. Two Python report-export tests passed. Original V1?V13 migrations are unchanged from the API baseline, and tracked/stageable files contain no actual env files, build/cache/IDE output or private-key/token signatures from the scoped scan. This is a scoped audit, not a guarantee that all possible secrets/CVEs have been ruled out.
+
+Chrome DevTools MCP 1.15.0 was installed locally and registered with Codex, then independently exercised through its official CLI: live DOM, screenshot, network responses and language-switch click on the Docker website. Registration initially required an extension restart; the later native-tool walkthrough below verifies the reloaded session as well as the earlier CLI daemon check. See BROWSER_DEBUGGING.md. Screenshots/profiles/packages remain ignored local artifacts.
+
+
+### Direct Chrome DevTools MCP walkthrough
+
+After the extension loaded the native `chrome-devtools` tools, an isolated Chrome context exercised the actual Docker website: keyword/price/in-stock filtering, SKU price change (750,000/850,000 VND), CUSTOMER registration and session restoration, address creation, cart, 780,000 VND COD checkout, owned listing and cancellation/history/COD voiding. Mobile emulation at 390 px had no horizontal overflow; switching English loaded English catalog names. No console errors/warnings remained on the authenticated order view. Anonymous refresh 401 responses were expected session-restoration attempts, not hidden as successful auth.
+
+This walkthrough found a stale ?waiting for confirmation? banner after cancellation. The UI now shows the post-checkout banner only while CREATED, with an added Playwright regression assertion. The updated Docker frontend was reloaded through native MCP and all checks returned true: cancelled state, hidden waiting banner/cancel button, COD voided and no horizontal overflow. Native MCP was used directly in addition to the earlier official-CLI smoke check. Only generated local accounts/addresses were used; screenshots are ignored artifacts.
+
+An earlier final-check chain was interrupted when Docker Desktop's engine stopped responding during recreation. It was not counted as successful. Docker was restarted and the browser/recreation/explicit-demo-seed checks were repeated successfully before this manual review.

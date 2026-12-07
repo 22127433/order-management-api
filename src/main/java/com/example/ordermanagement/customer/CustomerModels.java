@@ -14,7 +14,9 @@ public final class CustomerModels {
             @NotBlank @Size(max=200) String district,@NotBlank @Size(max=200) String ward,
             @NotBlank @Size(max=200) String line1,boolean defaultAddress) { }
     public record CartItem(Long variantId,Long productId,String name,String sku,BigDecimal price,int quantity,int availableStock,boolean active,String imageUrl) { }
-    public record Cart(Long id,long revision,List<CartItem> items,BigDecimal totalAmount) { }
+    public record Cart(Long id,long revision,List<CartItem> items,
+            @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)
+            @io.swagger.v3.oas.annotations.media.Schema(type="string",example="1000000.00",description="Exact decimal VND, encoded as string to preserve browser precision") BigDecimal totalAmount) { }
     public record AddItem(@NotNull @Positive Long variantId,@NotNull @Min(1) @Max(1000000) Integer quantity) { }
     public record Quantity(@NotNull @Min(1) @Max(1000000) Integer quantity) { }
 }

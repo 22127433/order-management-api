@@ -23,12 +23,14 @@ public class ProductService {
     private final ProductRepository productRepository;
     private final OrderItemRepository orderItemRepository;
     private final StockMovementRepository stockMovementRepository;
+    private final ProductTranslationRepository translations;
 
     public ProductService(ProductRepository productRepository, OrderItemRepository orderItemRepository,
-                          StockMovementRepository stockMovementRepository) {
+                          StockMovementRepository stockMovementRepository, ProductTranslationRepository translations) {
         this.productRepository = productRepository;
         this.orderItemRepository = orderItemRepository;
         this.stockMovementRepository = stockMovementRepository;
+        this.translations = translations;
     }
 
     @Transactional
@@ -36,6 +38,7 @@ public class ProductService {
     public ProductResponse create(ProductRequest request) {
         Product product = new Product(request.name(), request.description(), request.price(), request.stockQuantity());
         Product saved = productRepository.save(product);
+        translations.save(saved.getId(),"vi",saved.getName(),saved.getDescription());
         stockMovementRepository.save(StockMovement.initial(saved));
         CommittedBusinessLog.stockChanged(saved.getId(), StockMovementType.INITIAL_STOCK,
                 saved.getStockQuantity(), 0, saved.getStockQuantity());
@@ -83,6 +86,7 @@ public class ProductService {
         Product product = findForUpdate(id);
         product.ensureMetadataRevision(request.expectedMetadataRevision());
         product.updateMetadata(request.name(), request.description(), request.price());
+        translations.save(id,"vi",product.getName(),product.getDescription());
         return ProductResponse.from(product);
     }
 
@@ -141,7 +145,9 @@ public class ProductService {
     }
 
     private Product findForUpdate(Long id) {
-        return productRepository.findByIdForUpdate(id)
+        Product product=productRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product", id));
+        if(product.getVariants().stream().anyMatch(v->v.getId()!=null)){productRepository.lockVariants(java.util.List.of(id));}
+        return product;
     }
 }

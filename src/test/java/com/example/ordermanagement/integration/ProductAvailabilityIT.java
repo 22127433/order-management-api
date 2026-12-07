@@ -242,7 +242,7 @@ class ProductAvailabilityIT extends AuthenticatedIntegrationTest {
             jdbc.execute("INSERT INTO availability_upgrade.stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,created_at) "
                     + "VALUES (1,'INITIAL_STOCK',7,0,7,now())");
             Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                    .schemas(schema).defaultSchema(schema).load().migrate();
+                    .schemas(schema).defaultSchema(schema).target("7").load().migrate();
             assertThat(jdbc.queryForList("SELECT active FROM availability_upgrade.products ORDER BY id", Boolean.class)).containsExactly(true, true);
             assertThat(jdbc.queryForObject("SELECT stock_quantity FROM availability_upgrade.products WHERE id=1", Integer.class)).isEqualTo(7);
             assertThat(jdbc.queryForObject("SELECT total_amount FROM availability_upgrade.customer_orders", BigDecimal.class)).isEqualByComparingTo("9.99");
@@ -293,6 +293,6 @@ class ProductAvailabilityIT extends AuthenticatedIntegrationTest {
     private CreateOrderRequest request() { return new CreateOrderRequest(List.of(new CreateOrderRequest.Item(productId, 1))); }
     private void setActive(boolean active) { products.changeAvailability(productId, new ProductAvailabilityRequest(active)); }
     private boolean active() { return jdbc.queryForObject("SELECT active FROM products WHERE id=?", Boolean.class, productId); }
-    private int stock() { return jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id=?", Integer.class, productId); }
+    private int stock() { return jdbc.queryForObject("SELECT stock_quantity FROM product_variants WHERE product_id=?", Integer.class, productId); }
     private long movements() { return jdbc.queryForObject("SELECT count(*) FROM stock_movements WHERE product_id=?", Long.class, productId); }
 }

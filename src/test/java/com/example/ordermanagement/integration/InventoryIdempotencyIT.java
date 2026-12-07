@@ -142,7 +142,7 @@ class InventoryIdempotencyIT extends AuthenticatedIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"products", "stock_movements", "inventory_idempotency"})
+    @ValueSource(strings = {"product_variants", "stock_movements", "inventory_idempotency"})
     void lateDatabaseFailureRollsBackStockJournalAndReceiptThenRetrySucceeds(String table) {
         long id = product();
         jdbc.execute("CREATE FUNCTION reject_inventory_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Test failure' USING ERRCODE='23514'; END; $$");

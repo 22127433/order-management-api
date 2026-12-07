@@ -40,6 +40,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class ProductServiceTest {
+    @org.mockito.Mock private ProductTranslationRepository translations;
     @Mock private ProductRepository repository;
     @Mock private OrderItemRepository orderItemRepository;
     @Mock private StockMovementRepository stockMovementRepository;

@@ -40,7 +40,7 @@ public class CustomerService {
     @Transactional public Cart cart(String lang){
         CatalogService.language(lang);
         jdbc.update("INSERT INTO carts(user_id) VALUES (?) ON CONFLICT(user_id) DO NOTHING",user.id());
-        var header=jdbc.queryForMap("SELECT id,revision FROM carts WHERE user_id=?",user.id());
+        var header=jdbc.queryForMap("SELECT id,revision FROM carts WHERE user_id=? FOR SHARE",user.id());
         Long id=((Number)header.get("id")).longValue();
         var items=jdbc.query("""
             SELECT v.id,p.id,coalesce(t.name,p.name),v.sku,v.price,i.quantity,v.stock_quantity,
@@ -69,6 +69,9 @@ public class CustomerService {
         increment(cartId);return cart("vi");
     }
     @Transactional public Cart removeItem(Long variantId){long id=lockCart();jdbc.update("DELETE FROM cart_items WHERE cart_id=? AND variant_id=?",id,variantId);increment(id);return cart("vi");}
-    @Transactional public void clear(long cartId){jdbc.update("DELETE FROM cart_items WHERE cart_id=?",cartId);increment(cartId);}
+    @Transactional public void clear(long cartId){
+        if(jdbc.queryForObject("SELECT count(*) FROM carts WHERE id=? AND user_id=?",Integer.class,cartId,user.id())!=1){throw new ResourceNotFoundException("Cart",cartId);}
+        jdbc.update("DELETE FROM cart_items WHERE cart_id=?",cartId);increment(cartId);
+    }
     private void increment(long id){if(jdbc.update("UPDATE carts SET revision=revision+1 WHERE id=? AND revision<9223372036854775807",id)!=1){throw new ConflictException("Cart revision limit reached");}}
 }

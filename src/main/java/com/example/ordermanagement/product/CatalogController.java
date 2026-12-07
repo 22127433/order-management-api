@@ -26,8 +26,9 @@ public class CatalogController {
     }
     @GetMapping("/api/admin/catalog/products") @PreAuthorize("hasRole('ADMIN')")
     public PageResponse<Card> adminSearch(@RequestParam(required=false) String keyword,@RequestParam(required=false) Long category,
-            @RequestParam(defaultValue="vi") String lang,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){
-        return catalog.search(new ProductSearchQuery(keyword,null,null,null,page,size,"id,desc"),category,lang,true);
+            @RequestParam(defaultValue="vi") String lang,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,
+            @RequestParam(required=false) Boolean active){
+        return catalog.search(new ProductSearchQuery(keyword,null,null,null,page,size,"id,desc"),category,lang,true,active);
     }
     @GetMapping("/api/catalog/products/{id}") public Detail detail(@PathVariable Long id,@RequestParam(defaultValue="vi") String lang){return catalog.detail(id,lang,false);}
     @GetMapping("/api/admin/catalog/products/{id}") @PreAuthorize("hasRole('ADMIN')")

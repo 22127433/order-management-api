@@ -152,7 +152,8 @@ class AdminReportingIT extends AuthenticatedIntegrationTest {
     @Test
     void deliveredProductQuantitiesCanExceedIntegerStorageWhileMoneyRemainsDecimal() {
         jdbc.execute("INSERT INTO customer_orders(status,total_amount,created_at) SELECT 'DELIVERED',1000000,'2026-11-01T00:00:00Z' FROM generate_series(1,3000)");
-        jdbc.update("INSERT INTO order_items(order_id,product_id,quantity,unit_price,subtotal) SELECT id,?,1000000,1,1000000 FROM customer_orders", alpha);
+        jdbc.update("UPDATE customer_orders SET currency='VND',shipping_fee=0,payable_amount=total_amount");
+        jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("INSERT INTO order_items(order_id,product_id,quantity,unit_price,subtotal) SELECT id,?,1000000,1,1000000 FROM customer_orders"), alpha);
         var product = reports.topProducts(FROM, TO, 1).products().getFirst();
         assertThat(product.deliveredQuantity()).isEqualTo(3000000000L);
         assertThat(product.deliveredItemValue()).isEqualByComparingTo("3000000000.00");
@@ -212,7 +213,7 @@ class AdminReportingIT extends AuthenticatedIntegrationTest {
         long order = order("CANCELLED", "2026-11-01T12:00:00Z", List.of(new Item(alpha, 1, "1.00")));
         movement(alpha, "ORDER_DEDUCTION", -1, "2026-11-01T12:00:00Z", order);
         movement(alpha, "ORDER_CANCELLATION", 1, "2026-11-01T12:01:00Z", order);
-        jdbc.update("INSERT INTO stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,created_at) VALUES (?,'INITIAL_STOCK',100,0,100,?)",
+        jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("INSERT INTO stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,created_at) VALUES (?,'INITIAL_STOCK',100,0,100,?)"),
                 beta, Timestamp.from(Instant.parse("2026-11-01T12:00:00Z")));
         var result = reports.adjustments(FROM, TO);
         assertThat(result.period().dateBasis()).isEqualTo(ReportPeriod.DateBasis.STOCK_MOVEMENT_CREATED_AT);
@@ -233,10 +234,10 @@ class AdminReportingIT extends AuthenticatedIntegrationTest {
     @Test
     void largeManualQuantitiesUseLongArithmeticIncludingNegativeDeltaMagnitudes() {
         for (int row = 0; row < 2; row++) {
-            jdbc.update("INSERT INTO stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,reason,created_at) "
-                    + "VALUES (?,'MANUAL_ADJUSTMENT',?,0,?,'Large adjustment','2026-11-01T00:00:00Z')", alpha, Integer.MAX_VALUE, Integer.MAX_VALUE);
-            jdbc.update("INSERT INTO stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,reason,created_at) "
-                    + "VALUES (?,'MANUAL_ADJUSTMENT',?,?,0,'Large reduction','2026-11-01T00:00:00Z')", alpha, -Integer.MAX_VALUE, Integer.MAX_VALUE);
+            jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("INSERT INTO stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,reason,created_at) "
+                    + "VALUES (?,'MANUAL_ADJUSTMENT',?,0,?,'Large adjustment','2026-11-01T00:00:00Z')"), alpha, Integer.MAX_VALUE, Integer.MAX_VALUE);
+            jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("INSERT INTO stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,reason,created_at) "
+                    + "VALUES (?,'MANUAL_ADJUSTMENT',?,?,0,'Large reduction','2026-11-01T00:00:00Z')"), alpha, -Integer.MAX_VALUE, Integer.MAX_VALUE);
         }
         var result = reports.adjustments(FROM, TO).movements().getFirst();
         assertThat(result.addedQuantity()).isEqualTo(4294967294L);
@@ -318,20 +319,22 @@ class AdminReportingIT extends AuthenticatedIntegrationTest {
                        '2026-01-01T00:00:00Z'::timestamptz+n*interval '1 minute'
                 FROM generate_series(1,50000) n
                 """);
-        jdbc.update("INSERT INTO order_items(order_id,product_id,quantity,unit_price,subtotal) SELECT id,?,1,1,1 FROM customer_orders", alpha);
-        jdbc.update("""
+        jdbc.update("UPDATE customer_orders SET currency='VND',shipping_fee=0,payable_amount=total_amount");
+        jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("INSERT INTO order_items(order_id,product_id,quantity,unit_price,subtotal) SELECT id,?,1,1,1 FROM customer_orders"), alpha);
+        jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("""
                 INSERT INTO stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,reference_order_id,reason,created_at)
                 SELECT ?,CASE WHEN id%100=0 THEN 'MANUAL_RESTOCK' WHEN id%100=50 THEN 'MANUAL_ADJUSTMENT' ELSE 'ORDER_DEDUCTION' END,
                        CASE WHEN id%100=0 THEN 1 ELSE -1 END,100,CASE WHEN id%100=0 THEN 101 ELSE 99 END,
                        CASE WHEN id%100 IN (0,50) THEN NULL ELSE id END,
                        CASE WHEN id%100 IN (0,50) THEN 'Plan fixture' ELSE NULL END,created_at
                 FROM customer_orders
-                """, alpha);
+                """), alpha);
         jdbc.execute("""
-                INSERT INTO products(name,price,stock_quantity,active)
-                SELECT 'Plan product '||n,1,CASE WHEN n%1000=0 THEN 0 ELSE 100 END,true FROM generate_series(1,10000) n
+                INSERT INTO products(name,active)
+                SELECT 'Plan product '||n,true FROM generate_series(1,10000) n
                 """);
-        for (String table : List.of("products", "customer_orders", "order_items", "stock_movements")) { jdbc.execute("ANALYZE " + table); }
+        jdbc.execute("INSERT INTO product_variants(product_id,sku,price,stock_quantity) SELECT id,'PLAN-'||id,1,CASE WHEN id%1000=0 THEN 0 ELSE 100 END FROM products p WHERE NOT EXISTS(SELECT 1 FROM product_variants v WHERE v.product_id=p.id)");
+        for (String table : List.of("products", "product_variants", "customer_orders", "order_items", "stock_movements")) { jdbc.execute("ANALYZE " + table); }
         var window = new ReportWindow(LocalDate.of(2026, 1, 15), LocalDate.of(2026, 1, 15));
         var parameters = AdminReportRepository.parameters(window).addValue("limit", 20).addValue("threshold", 5).addValue("active", true);
         Map<String, String> queries = new LinkedHashMap<>();
@@ -374,8 +377,7 @@ class AdminReportingIT extends AuthenticatedIntegrationTest {
     }
 
     private long product(String name, String price, int stock, boolean active) {
-        return jdbc.queryForObject("INSERT INTO products(name,price,stock_quantity,active) VALUES (?,?,?,?) RETURNING id", Long.class,
-                name, new BigDecimal(price), stock, active);
+        return com.example.ordermanagement.support.SkuFixtures.product(jdbc,name,new BigDecimal(price),stock,active);
     }
 
     private long order(String status, String instant, List<Item> items) {
@@ -383,16 +385,18 @@ class AdminReportingIT extends AuthenticatedIntegrationTest {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         long id = jdbc.queryForObject("INSERT INTO customer_orders(status,total_amount,created_at) VALUES (?,?,?) RETURNING id", Long.class,
                 status, total, Timestamp.from(Instant.parse(instant)));
+        jdbc.update("UPDATE customer_orders SET currency='VND',shipping_fee=0,payable_amount=total_amount WHERE id=?",id);
         for (Item item : items) {
             BigDecimal price = new BigDecimal(item.price());
-            jdbc.update("INSERT INTO order_items(order_id,product_id,quantity,unit_price,subtotal) VALUES (?,?,?,?,?)", id, item.product(),
+            jdbc.update("UPDATE customer_orders SET currency='VND',shipping_fee=0,payable_amount=total_amount");
+        jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("INSERT INTO order_items(order_id,product_id,quantity,unit_price,subtotal) VALUES (?,?,?,?,?)"), id, item.product(),
                     item.quantity(), price, price.multiply(BigDecimal.valueOf(item.quantity())));
         }
         return id;
     }
 
     private void movement(long product, String type, int delta, String instant, Long order) {
-        jdbc.update("INSERT INTO stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,reference_order_id,reason,created_at) VALUES (?,?,?,100,?,?,?,?)",
+        jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("INSERT INTO stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,reference_order_id,reason,created_at) VALUES (?,?,?,100,?,?,?,?)"),
                 product, type, delta, 100 + delta, order, type.startsWith("MANUAL") ? "Report fixture" : null, Timestamp.from(Instant.parse(instant)));
     }
 

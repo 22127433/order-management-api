@@ -98,9 +98,9 @@ class OrderListingIT extends JwtTestProperties {
         tieLow = order(aliceId, "CREATED", "2026-11-21T10:00:00Z");
         tieHigh = order(aliceId, "CANCELLED", "2026-11-21T10:00:00Z");
         bobLatest = order(bobId, "DELIVERED", "2026-11-22T10:00:00Z");
-        long product = jdbc.queryForObject("INSERT INTO products(name,price,stock_quantity) VALUES ('Fixture',2.50,10) RETURNING id", Long.class);
+        long product = com.example.ordermanagement.support.SkuFixtures.product(jdbc,"Fixture",new java.math.BigDecimal("2.50"),10,true);
         for (long order : List.of(old, bobOld, lower, legacy, tieLow, tieHigh, bobLatest)) {
-            jdbc.update("INSERT INTO order_items(order_id,product_id,quantity,unit_price,subtotal) VALUES (?,?,1,2.50,2.50)", order, product);
+            jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("INSERT INTO order_items(order_id,product_id,quantity,unit_price,subtotal) VALUES (?,?,1,2.50,2.50)"), order, product);
         }
         SQL.get().clear();
     }
@@ -182,9 +182,9 @@ class OrderListingIT extends JwtTestProperties {
         JsonNode page = response(get("/api/orders").param("size", "2").param("page", "1"), alice);
         assertThat(ids(page)).containsExactly(lower, old);
         for (JsonNode summary : page.path("content")) {
-            assertThat(summary.size()).isEqualTo(4);
+            assertThat(summary.size()).isEqualTo(5);
             assertThat(summary.has("items")).isFalse();
-            assertThat(summary.path("totalAmount").decimalValue()).isEqualByComparingTo("2.50");
+            assertThat(new java.math.BigDecimal(summary.path("totalAmount").asText())).isEqualByComparingTo("2.50");
         }
         List<String> statements = SQL.get().stream().map(String::toLowerCase).toList();
         assertThat(statements).noneSatisfy(sql -> assertThat(sql).contains("order_items"));
@@ -214,7 +214,7 @@ class OrderListingIT extends JwtTestProperties {
         mvc.perform(get("/api/orders/" + tieLow).header("Authorization", "Bearer " + alice))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.userId").value(aliceId)).andExpect(jsonPath("$.status").value("CREATED"));
-        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products", Integer.class)).isEqualTo(10);
+        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM product_variants", Integer.class)).isEqualTo(10);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM stock_movements", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM order_idempotency", Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_orders", Long.class)).isEqualTo(7);

@@ -32,21 +32,21 @@ class MigrationCompatibilityIT {
         String schema = "fresh_install";
         try {
             Flyway flyway = flyway(schema, null);
-            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(13);
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(18);
             flyway.validate();
-            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("13");
+            assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("18");
             for (String table : List.of("app_users", "products", "customer_orders", "order_items", "stock_movements", "order_idempotency", "order_status_history", "inventory_idempotency")) {
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM " + schema + "." + table, Long.class)).as(table).isZero();
             }
-            jdbc.execute("INSERT INTO fresh_install.products(name,price,stock_quantity) VALUES ('Default active',1,0)");
+            jdbc.execute("INSERT INTO fresh_install.products(name) VALUES ('Default active')");
             assertThat(jdbc.queryForObject("SELECT active FROM fresh_install.products", Boolean.class)).isTrue();
             assertThat(flyway.migrate().migrationsExecuted).isZero();
         } finally { jdbc.execute("DROP SCHEMA IF EXISTS fresh_install CASCADE"); }
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12})
-    void upgradesEveryV1ThroughV12BaselineWithoutRewritingExistingBusinessData(int baseline) {
+    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13})
+    void upgradesEveryV1ThroughV13BaselineWithoutRewritingExistingBusinessData(int baseline) {
         String schema = "upgrade_v" + baseline;
         try {
             assertThat(flyway(schema, Integer.toString(baseline)).migrate().migrationsExecuted).isEqualTo(baseline);
@@ -85,13 +85,15 @@ class MigrationCompatibilityIT {
             var historyBefore = baseline >= 9 ? jdbc.queryForList("SELECT " + historyColumns + " FROM " + schema + ".order_status_history") : List.of();
 
             Flyway upgrade = flyway(schema, null);
-            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(13 - baseline);
+            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(18 - baseline);
             upgrade.validate();
-            assertThat(upgrade.info().current().getVersion().getVersion()).isEqualTo("13");
-            assertThat(jdbc.queryForList("SELECT id,name,description,price,stock_quantity FROM " + schema + ".products")).isEqualTo(productBefore);
+            assertThat(upgrade.info().current().getVersion().getVersion()).isEqualTo("18");
+            assertThat(jdbc.queryForList("SELECT p.id,p.name,p.description,v.price,v.stock_quantity FROM " + schema + ".products p JOIN " + schema + ".product_variants v ON v.product_id=p.id")).isEqualTo(productBefore);
+            assertThat(jdbc.queryForObject("SELECT currency FROM " + schema + ".product_variants",String.class)).isNull();
             assertThat(jdbc.queryForList("SELECT id,status,total_amount,created_at FROM " + schema + ".customer_orders")).isEqualTo(orderBefore);
-            assertThat(jdbc.queryForList("SELECT * FROM " + schema + ".order_items")).isEqualTo(itemsBefore);
-            assertThat(jdbc.queryForList("SELECT * FROM " + schema + ".stock_movements ORDER BY id")).isEqualTo(journalBefore);
+            assertThat(jdbc.queryForList("SELECT * FROM " + schema + ".order_items").stream().map(row->{ row.remove("variant_id");return row;}).toList()).isEqualTo(itemsBefore);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + schema + ".order_items WHERE variant_id IS NULL",Long.class)).isZero();
+            assertThat(jdbc.queryForList("SELECT * FROM " + schema + ".stock_movements ORDER BY id").stream().map(row->{row.remove("variant_id");return row;}).toList()).isEqualTo(journalBefore);
             assertThat(jdbc.queryForList("SELECT idempotency_key,request_payload,order_id,response_body,created_at FROM " + schema + ".order_idempotency")).isEqualTo(receiptsBefore);
             assertThat(jdbc.queryForList("SELECT * FROM " + schema + ".app_users")).isEqualTo(usersBefore);
             assertThat(jdbc.queryForObject("SELECT active FROM " + schema + ".products", Boolean.class)).isTrue();

@@ -13,7 +13,10 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 @RestController @RequestMapping("/api/admin/shop-reports") @PreAuthorize("hasRole('ADMIN')")
 @Tag(name="Store reports",description="VND only, order-created UTC date cohorts; recorded COD collection is separate from delivered order value")
 public class ShopReportController {
-    public record Summary(BigDecimal deliveredOrderValue,long deliveredOrders,BigDecimal collectedCodAmount,BigDecimal uncollectedCodAmount) { }
+    public record Summary(
+            @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) BigDecimal deliveredOrderValue,long deliveredOrders,
+            @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) BigDecimal collectedCodAmount,
+            @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) BigDecimal uncollectedCodAmount) { }
     private final JdbcTemplate jdbc;private final Clock clock;
     public ShopReportController(JdbcTemplate jdbc,Clock clock){this.jdbc=jdbc;this.clock=clock;}
     @GetMapping("/summary") public Summary summary(@RequestParam(required=false) LocalDate from,@RequestParam(required=false) LocalDate to){

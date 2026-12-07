@@ -70,7 +70,7 @@ class StockReconciliationIT extends AuthenticatedIntegrationTest {
 
     @Test
     void legacyNoHistoryAndPartialHistoryAreIncompleteRatherThanAssumedZero() {
-        long id = jdbc.queryForObject("INSERT INTO products(name,price,stock_quantity) VALUES ('Legacy',1,7) RETURNING id", Long.class);
+        long id = com.example.ordermanagement.support.SkuFixtures.product(jdbc,"Legacy",java.math.BigDecimal.ONE,7,true);
         var empty = reconciliation.reconcile(id);
         assertThat(empty.status()).isEqualTo(StockReconciliationResponse.Status.INCOMPLETE_HISTORY);
         assertThat(empty.lastRecordedStock()).isNull();
@@ -87,11 +87,11 @@ class StockReconciliationIT extends AuthenticatedIntegrationTest {
     void detectsChainGapsAndUsesRecordingIdsInsteadOfTimestamps(boolean gap) {
         long id = product();
         int before = gap ? 20 : 10;
-        jdbc.update("""
+        jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("""
                 INSERT INTO stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,reason,created_at)
                 VALUES (?,'MANUAL_ADJUSTMENT',2,?,?, 'Fixture',now()-interval '1 day')
-                """, id, before, before + 2);
-        jdbc.update("UPDATE products SET stock_quantity=? WHERE id=?", before + 2, id);
+                """), id, before, before + 2);
+        jdbc.update("UPDATE product_variants SET stock_quantity=? WHERE product_id=?", before + 2, id);
         var result = reconciliation.reconcile(id);
         assertThat(result.chainBreaks()).isEqualTo(gap ? 1 : 0);
         assertThat(result.matchesCurrentStock()).isTrue();
@@ -101,14 +101,14 @@ class StockReconciliationIT extends AuthenticatedIntegrationTest {
     @Test
     void detectsCurrentStockMismatchButNeverRepairsItAndDatabaseRejectsUnbalancedEntries() {
         long id = product();
-        assertThatThrownBy(() -> jdbc.update("""
+        assertThatThrownBy(() -> jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("""
                 INSERT INTO stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,reason,created_at)
                 VALUES (?,'MANUAL_ADJUSTMENT',2,10,13,'Invalid fixture',now())
-                """, id)).isInstanceOf(DataIntegrityViolationException.class);
-        jdbc.update("UPDATE products SET stock_quantity=99 WHERE id=?", id);
+                """), id)).isInstanceOf(DataIntegrityViolationException.class);
+        jdbc.update("UPDATE product_variants SET stock_quantity=99 WHERE product_id=?", id);
         assertThat(reconciliation.reconcile(id).status()).isEqualTo(StockReconciliationResponse.Status.INCONSISTENT);
         assertThat(reconciliation.reconcile(id).matchesCurrentStock()).isFalse();
-        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id=?", Integer.class, id)).isEqualTo(99);
+        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM product_variants WHERE product_id=?", Integer.class, id)).isEqualTo(99);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM stock_movements", Long.class)).isEqualTo(1);
     }
 
@@ -155,11 +155,11 @@ class StockReconciliationIT extends AuthenticatedIntegrationTest {
     @Test
     void databaseAggregatesLargeProductHistoryAndRecordsItsActualExecutionPlan() throws Exception {
         long id = product();
-        jdbc.update("""
+        jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("""
                 INSERT INTO stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,reason,created_at)
                 SELECT ?,'MANUAL_RESTOCK',1,9+g,10+g,'Plan fixture',now() FROM generate_series(1,10000) g
-                """, id);
-        jdbc.update("UPDATE products SET stock_quantity=10010 WHERE id=?", id);
+                """), id);
+        jdbc.update("UPDATE product_variants SET stock_quantity=10010 WHERE product_id=?", id);
         jdbc.execute("ANALYZE stock_movements");
         assertThat(reconciliation.reconcile(id).movementCount()).isEqualTo(10001);
         assertThat(reconciliation.reconcile(id).status()).isEqualTo(StockReconciliationResponse.Status.CONSISTENT);

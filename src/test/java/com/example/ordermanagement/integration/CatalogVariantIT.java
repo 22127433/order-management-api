@@ -45,16 +45,20 @@ class CatalogVariantIT extends com.example.ordermanagement.support.Authenticated
         assertThatThrownBy(()->orders.create(new CreateOrderRequest(List.of(new CreateOrderRequest.Item(null,3,v))))).isInstanceOf(ConflictException.class);
         assertThat(catalog.variant(v).stockQuantity()).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_orders",Long.class)).isZero();
+        catalog.saveVariant(p,v,new CatalogModels.VariantInput("KB-DEFAULT",new BigDecimal("100000"),false,List.of()));
+        assertThatThrownBy(()->orders.create(new CreateOrderRequest(List.of(new CreateOrderRequest.Item(p,1))))).isInstanceOf(ConflictException.class);
+        assertThat(catalog.variant(v).stockQuantity()).isEqualTo(2);
     }
     @Test void storefrontFiltersAtDatabaseAndFallsBackToVietnamese() {
         long p=products.create(new ProductRequest("Bàn phím",null,new BigDecimal("100000"),2)).id();
         long v=jdbc.queryForObject("SELECT id FROM product_variants WHERE product_id=?",Long.class,p);
         assertThat(catalog.search(new ProductSearchQuery(null,null,null,null,0,20,null),null,"en",false).totalElements()).isZero();
         catalog.saveVariant(p,v,new CatalogModels.VariantInput("KB-DEFAULT",new BigDecimal("100000"),true,List.of()));
-        var page=catalog.search(new ProductSearchQuery("Bàn",new BigDecimal("100000"),new BigDecimal("100000"),true,0,1,"price,desc"),null,"en",false);
+        var page=catalog.search(new ProductSearchQuery("Bàn",new BigDecimal("100000"),new BigDecimal("100000"),true,0,1," price , DESC "),null,"en",false);
         assertThat(page.totalElements()).isEqualTo(1);assertThat(page.content().getFirst().name()).isEqualTo("Bàn phím");
         assertThat(catalog.detail(p,"en",false).variants()).hasSize(1);
         assertThat(catalog.search(new ProductSearchQuery(null,null,null,null,2,1,null),null,"vi",false).content()).isEmpty();
+        assertThat(catalog.search(new ProductSearchQuery(null,null,null,null,Integer.MAX_VALUE,1,null),null,"vi",false).last()).isTrue();
     }
     @Test void imageMetadataAndFileAreRemovedWhenOuterTransactionRollsBack() throws Exception {
         long p=products.create(new ProductRequest("Keyboard",null,new BigDecimal("100000"),2)).id();

@@ -1,0 +1,68 @@
+# Standalone loopback-only full website. Never merge with another Compose file.
+name: technest
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-order_management}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set a separate database administrator password}
+      APP_DB_USER: ${POSTGRES_USER:-order_app}
+      APP_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set the application database password}
+    volumes:
+      - website_db:/var/lib/postgresql/data
+      - ./deploy/postgres/init-app-user.sh:/docker-entrypoint-initdb.d/10-app-user.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    mem_limit: 512m
+  api:
+    image: ${API_IMAGE:-order-management-api:website}
+    build: .
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: postgres
+      POSTGRES_DB: ${POSTGRES_DB:-order_management}
+      POSTGRES_USER: ${POSTGRES_USER:-order_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set the application database password}
+      JWT_SECRET_BASE64: ${JWT_SECRET_BASE64:?Set a random JWT secret}
+      BOOTSTRAP_ADMIN_ENABLED: ${BOOTSTRAP_ADMIN_ENABLED:-false}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BROWSER_COOKIE_SECURE: ${BROWSER_COOKIE_SECURE:-false}
+      SHOP_SHIPPING_FEE: ${SHOP_SHIPPING_FEE:-30000}
+      IMAGE_STORAGE_DIRECTORY: /app/uploads
+    volumes: [website_images:/app/uploads]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, wget, --quiet, --tries=1, --spider, 'http://127.0.0.1:8080/actuator/health/readiness']
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 60s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 75s
+    restart: unless-stopped
+    mem_limit: 1g
+  web:
+    image: ${WEB_IMAGE:-order-management-web:website}
+    build: ./frontend
+    ports: ['127.0.0.1:${WEB_PORT:-3000}:8080']
+    depends_on:
+      api: {condition: service_healthy}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    mem_limit: 256m
+volumes:
+  website_db:
+  website_images:

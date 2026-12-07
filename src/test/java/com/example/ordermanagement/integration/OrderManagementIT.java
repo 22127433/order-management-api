@@ -250,7 +250,7 @@ class OrderManagementIT extends com.example.ordermanagement.support.Authenticate
 
         mvc.perform(delete("/api/products/{id}", id)).andExpect(status().isConflict());
         // Legacy products without order references or journal entries remain deletable.
-        long legacyId = jdbc.queryForObject("INSERT INTO products(name,price,stock_quantity) VALUES ('Legacy',1,0) RETURNING id", Long.class);
+        long legacyId = com.example.ordermanagement.support.SkuFixtures.product(jdbc,"Legacy",BigDecimal.ONE,0,true);
         mvc.perform(delete("/api/products/{id}", legacyId)).andExpect(status().isNoContent())
                 .andExpect(content().string(""));
         mvc.perform(get("/api/products/{id}", legacyId)).andExpect(status().isNotFound());
@@ -482,7 +482,7 @@ class OrderManagementIT extends com.example.ordermanagement.support.Authenticate
                     """);
 
             Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                    .schemas(schema).defaultSchema(schema).load().migrate();
+                    .schemas(schema).defaultSchema(schema).target("3").load().migrate();
 
             assertThat(jdbc.queryForList("SELECT status FROM lifecycle_upgrade.customer_orders ORDER BY id", String.class))
                     .containsExactly("CREATED", "CANCELLED");
@@ -551,13 +551,13 @@ class OrderManagementIT extends com.example.ordermanagement.support.Authenticate
                 $$
                 """);
         jdbc.execute("""
-                CREATE TRIGGER test_reject_stock_update BEFORE UPDATE OF stock_quantity ON products
+                CREATE TRIGGER test_reject_stock_update BEFORE UPDATE OF stock_quantity ON product_variants
                 FOR EACH ROW EXECUTE FUNCTION test_reject_stock_update()
                 """);
     }
 
     private void allowStockUpdates() {
-        jdbc.execute("DROP TRIGGER IF EXISTS test_reject_stock_update ON products");
+        jdbc.execute("DROP TRIGGER IF EXISTS test_reject_stock_update ON product_variants");
         jdbc.execute("DROP FUNCTION IF EXISTS test_reject_stock_update()");
     }
 

@@ -133,7 +133,7 @@ public class OrderController {
     }
 
     @PostMapping("/{id}/confirm")
-    @Operation(summary = "Confirm an order", description = "ADMIN only. Only CREATED → CONFIRMED. Locks the order; does not deduct stock again. "
+    @Operation(summary = "Confirm an order", description = "Owner CUSTOMER or ADMIN. Only CREATED → CONFIRMED. Locks the order; does not deduct stock again. "
             + "Repeated or invalid transitions return 409. Optional JSON reason (nonblank, at most 500 characters); "
             + "omitting the body preserves existing behavior. Status and actor/reason history commit together.")
     @ApiResponse(responseCode = "200", description = "Confirmed order", useReturnTypeSchema = true)
@@ -169,7 +169,7 @@ public class OrderController {
     }
 
     @PostMapping("/{id}/cancel")
-    @Operation(summary = "Cancel a newly created order", description = "ADMIN only. Only CREATED → CANCELLED. Locks the order first, "
+    @Operation(summary = "Cancel a newly created order", description = "Owner CUSTOMER or ADMIN. Only CREATED → CANCELLED. Locks the order first, "
             + "then products by ascending ID. Stock restoration, cancellation movements, and state change commit together. "
             + "Cancellation restores stock once; repeated cancellation or cancelling any other state returns 409. "
             + "Optional JSON reason (nonblank, at most 500 characters); status, stock, movements and status history commit together.")

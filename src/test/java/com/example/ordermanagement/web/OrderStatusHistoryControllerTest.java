@@ -112,7 +112,7 @@ class OrderStatusHistoryControllerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"confirm", "ship", "deliver", "cancel"})
+    @ValueSource(strings = {"confirm", "ship", "deliver"})
     void customerStillCannotPerformLifecycleActionsWithReason(String action) throws Exception {
         mvc.perform(post("/api/orders/10/" + action).with(user("2").roles("CUSTOMER"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Verified\"}"))

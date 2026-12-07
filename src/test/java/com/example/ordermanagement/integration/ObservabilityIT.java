@@ -307,7 +307,7 @@ class ObservabilityIT extends com.example.ordermanagement.support.AuthenticatedI
     }
 
     private int stock(Long productId) {
-        return jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id=?", Integer.class, productId);
+        return jdbc.queryForObject("SELECT stock_quantity FROM product_variants WHERE product_id=?", Integer.class, productId);
     }
 
     private HttpEntity<Void> authenticated(AppUser user) {

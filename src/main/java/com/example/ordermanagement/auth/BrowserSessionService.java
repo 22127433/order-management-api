@@ -30,9 +30,12 @@ public class BrowserSessionService {
     }
     @Transactional public Session rotate(String raw){
         if(raw==null || !raw.matches("[A-Za-z0-9_-]{43}")){return null;}
-        var rows=jdbc.queryForList("SELECT id,user_id,family_id,expires_at,used_at,revoked FROM refresh_tokens WHERE token_hash=? FOR UPDATE",hash(raw));
+        var rows=jdbc.queryForList("SELECT id,user_id,family_id,expires_at,used_at,revoked FROM refresh_tokens WHERE token_hash=?",hash(raw));
         if(rows.isEmpty()){return null;}var row=rows.getFirst();
-        UUID family=(UUID)row.get("family_id");Instant expires=((java.sql.Timestamp)row.get("expires_at")).toInstant();
+        UUID family=(UUID)row.get("family_id");lockFamily(family);
+        rows=jdbc.queryForList("SELECT id,user_id,family_id,expires_at,used_at,revoked FROM refresh_tokens WHERE token_hash=? FOR UPDATE",hash(raw));
+        if(rows.isEmpty()){return null;}row=rows.getFirst();
+        Instant expires=((java.sql.Timestamp)row.get("expires_at")).toInstant();
         // Return failure rather than throw: family revocation must commit before the controller returns 401.
         if(Boolean.TRUE.equals(row.get("revoked")) || row.get("used_at")!=null || !expires.isAfter(clock.instant())){
             jdbc.update("UPDATE refresh_tokens SET revoked=true WHERE family_id=?",family);return null;
@@ -41,7 +44,15 @@ public class BrowserSessionService {
         return save(((Number)row.get("user_id")).longValue(),family,expires);
     }
     @Transactional public void revoke(String raw){
-        if(raw!=null&&raw.matches("[A-Za-z0-9_-]{43}")){jdbc.update("UPDATE refresh_tokens SET revoked=true WHERE family_id IN (SELECT family_id FROM refresh_tokens WHERE token_hash=?)",hash(raw));}
+        if(raw!=null&&raw.matches("[A-Za-z0-9_-]{43}")){
+            var families=jdbc.queryForList("SELECT family_id FROM refresh_tokens WHERE token_hash=?",UUID.class,hash(raw));
+            if(!families.isEmpty()){lockFamily(families.getFirst());jdbc.update("UPDATE refresh_tokens SET revoked=true WHERE family_id=?",families.getFirst());}
+        }
+    }
+    private void lockFamily(UUID family){
+        // Serialize all token rows in a family before taking row locks, including logout/reuse races.
+        // Hash collisions only serialize unrelated families; no application-local lock is involved.
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",family.toString());
     }
     @Scheduled(fixedDelayString="PT24H",initialDelayString="PT24H")
     @Transactional public void cleanup(){jdbc.update("DELETE FROM refresh_tokens WHERE expires_at<?",clock.instant().minus(Duration.ofDays(14)).atOffset(ZoneOffset.UTC));}

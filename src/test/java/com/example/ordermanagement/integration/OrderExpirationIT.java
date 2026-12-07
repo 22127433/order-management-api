@@ -186,7 +186,7 @@ class OrderExpirationIT extends AuthenticatedIntegrationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"stock_movements,INSERT", "order_status_history,INSERT", "products,UPDATE", "customer_orders,UPDATE"})
+    @CsvSource({"stock_movements,INSERT", "order_status_history,INSERT", "product_variants,UPDATE", "customer_orders,UPDATE"})
     void failureAtEachWriteRollsBackStockStatusAndBothHistoriesAndAllowsRetry(String table, String operation) {
         long id = createAt(CUTOFF);
         var before = snapshot();
@@ -331,7 +331,7 @@ class OrderExpirationIT extends AuthenticatedIntegrationTest {
 
     private CreateOrderRequest request(long id) { return new CreateOrderRequest(List.of(new CreateOrderRequest.Item(id, 2))); }
     private String state(long id) { return jdbc.queryForObject("SELECT status FROM customer_orders WHERE id=?", String.class, id); }
-    private int stock(long id) { return jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id=?", Integer.class, id); }
+    private int stock(long id) { return jdbc.queryForObject("SELECT stock_quantity FROM product_variants WHERE product_id=?", Integer.class, id); }
 
     private Map<String, List<Map<String, Object>>> snapshot() {
         Map<String, List<Map<String, Object>>> result = new LinkedHashMap<>();

@@ -9,7 +9,8 @@ FROM eclipse-temurin:21-jre-alpine
 ARG REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/22127433/order-management-api" \
       org.opencontainers.image.revision="${REVISION}"
-RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app
+RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app \
+    && mkdir -p /app/uploads && chown 10001:10001 /app/uploads
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /workspace/target/order-management-api-1.0.0.jar app.jar
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=60.0 -XX:+ExitOnOutOfMemoryError"

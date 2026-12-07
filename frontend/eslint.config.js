@@ -4,9 +4,15 @@ import hooks from 'eslint-plugin-react-hooks'
 
 export default tseslint.config(
   { ignores: ['dist/**', 'coverage/**', 'playwright-report/**', 'test-results/**'] },
-  js.configs.recommended, ...tseslint.configs.recommended,
-  { files: ['src/**/*.{ts,tsx}'], plugins: { 'react-hooks': hooks }, rules: {
-    'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'warn',
-    '@typescript-eslint/no-explicit-any': 'error',
-  } },
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    plugins: { 'react-hooks': hooks },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
+      '@typescript-eslint/no-explicit-any': 'error',
+    },
+  },
 )

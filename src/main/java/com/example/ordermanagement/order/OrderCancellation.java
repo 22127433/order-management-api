@@ -33,6 +33,7 @@ public class OrderCancellation {
             locked.put(id, products.findByIdForUpdate(id)
                     .orElseThrow(() -> new ResourceNotFoundException("Product", id)));
         }
+        if(order.getItems().stream().anyMatch(i->i.getVariant().getId()!=null)){products.lockVariants(locked.keySet());}
         // Every writer first holds the parent product lock; SKU state is then serialized under it.
         var selected=order.getItems().stream().sorted(java.util.Comparator.comparing((OrderItem i)->i.getProduct().getId())
                 .thenComparing(i->i.getVariant().getId(),java.util.Comparator.nullsFirst(Long::compareTo))).toList();

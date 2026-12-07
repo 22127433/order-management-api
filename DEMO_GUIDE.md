@@ -1,6 +1,26 @@
 # Portfolio Demo Guide
 
-This is a personal backend project. Demonstrate verified behavior and trade-offs; do not claim payment processing, production traffic or benchmark results.
+This is a personal full-stack portfolio project. The API-only presentation below is retained for compatibility; use the website flow first. Demonstrate verified behavior and trade-offs; do not claim payment processing, production traffic or benchmark results.
+
+## Website demonstration on Windows
+
+```powershell
+.\scripts\init-website.ps1
+docker compose -f compose.website.yaml --env-file .env.website up -d --build --wait
+.\scripts\seed-website-demo.ps1
+```
+
+Open http://localhost:3000. Use your own ADMIN credential when prompted; normal startup does not seed the catalog. Disable/clear one-time bootstrap after the first successful login. The explicit seed script creates three products and six confirmed VND SKUs through HTTP, never through production migrations. Upload photos through ADMIN; no third-party stock photos are bundled.
+
+1. Browse/search in Vietnamese, switch English, choose a color/SKU and note the exact SKU price.
+2. Register a CUSTOMER, sign in, save an address and add a SKU to the persisted cart.
+3. Place COD checkout. Explain server price/stock checks, 30,000 VND demo shipping and atomic order/cart/history writes.
+4. Open owned order details and status history. Show that delivery status and collected COD are separate.
+5. Sign in as ADMIN: confirm, ship, deliver, then explicitly record COD collection. Show SKU adjustment/history/reconciliation and availability controls.
+6. Explain retry safety using the isolated `scripts/check-website.ps1` test: it replays the original checkout and inventory keys and asserts no second stock change.
+7. Recreate containers without deleting volumes; verify catalog and photos remain. Never show browser developer-tool tokens, cookies, password fields or environment contents in a recording.
+
+Use a second CREATED order to demonstrate customer cancellation; the completed order cannot be cancelled. The isolated browser check performs its own safe fixture cleanup; the manual demo intentionally leaves records for inspection.
 
 ## Start from a clean checkout on Windows
 

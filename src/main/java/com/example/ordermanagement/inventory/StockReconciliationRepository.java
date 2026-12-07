@@ -15,7 +15,7 @@ public class StockReconciliationRepository {
                     row_number() OVER (ORDER BY id DESC) AS reverse_ordinal
                 FROM stock_movements WHERE product_id=?
             )
-            SELECT p.id,p.stock_quantity,count(m.id) AS movement_count,
+            SELECT p.product_id AS id,p.stock_quantity,count(m.id) AS movement_count,
                 coalesce(bool_or(m.ordinal=1 AND m.movement_type='INITIAL_STOCK' AND m.stock_before=0),false) AS has_initial,
                 count(*) FILTER (WHERE m.previous_after IS NOT NULL AND m.previous_after<>m.stock_before) AS chain_breaks,
                 count(*) FILTER (WHERE m.stock_before::bigint+m.quantity_delta::bigint<>m.stock_after::bigint) AS invalid_balances,
@@ -28,6 +28,9 @@ public class StockReconciliationRepository {
     public StockReconciliationRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     public Optional<Snapshot> find(Long productId) {
+        if(jdbc.queryForObject("SELECT count(*) FROM product_variants WHERE product_id=?",Integer.class,productId)>1){
+            throw new com.example.ordermanagement.common.ConflictException("Select a SKU for reconciliation");
+        }
         return jdbc.query(SQL, (rs, row) -> new Snapshot(rs.getLong("id"), rs.getInt("stock_quantity"),
                 rs.getLong("movement_count"), rs.getBoolean("has_initial"), rs.getLong("chain_breaks"),
                 rs.getLong("invalid_balances"), rs.getObject("latest_stock", Integer.class)), productId, productId)

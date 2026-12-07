@@ -1,5 +1,7 @@
 # Ôn phỏng vấn Fresher Java Backend — Order Management API
 
+> B?i c?nh l?ch s?: ph?n API b?n d??i ???c vi?t tr??c ??t m? r?ng website ng?y 07/12/2026. C?c m? t? ?ch?a c? profile/refresh token/frontend?, s? b?ng, s? test v? quy?n h?y ??n trong ph?n c? kh?ng ??i di?n phi?n b?n m?i. ??c [WEBSITE_INTERVIEW_PREP.md](WEBSITE_INTERVIEW_PREP.md), [README](README.md) v? [b?ng ch?ng m?i](WEBSITE_IMPLEMENTATION.md) tr??c khi d?ng ?? ph?ng v?n.
+
 Tài liệu được cập nhật theo source ngày **06/12/2026**, bao gồm Product Search, Order Lifecycle và Inventory Movement History. Mỗi chủ đề đi từ khái niệm, ví dụ đơn giản, đến câu trả lời ngắn khi phỏng vấn. Các liên kết trỏ tới file thật; tên method giúp tìm đúng vị trí. Phân biệt kiến thức chung với tính năng đã triển khai.
 
 Project có CRUD/tìm kiếm/lọc/phân trang Product và vòng đời Order: CREATED → CONFIRMED → SHIPPED → DELIVERED hoặc CREATED → CANCELLED. Stock trừ khi tạo, chỉ hoàn khi hủy từ CREATED. POST tạo Order hỗ trợ Idempotency-Key lưu PostgreSQL; restock và adjustment cũng có key tùy chọn, scope riêng cho ADMIN qua V12. Đã có đăng ký/đăng nhập JWT, CUSTOMER/ADMIN và ownership của Order qua AppUser; chưa có thanh toán hoặc hồ sơ khách hàng riêng. Căn cứ bảo mật: [AuthService][authservice], [SecurityConfig][securityconfig], [V6][securityschema]. Căn cứ tính năng retry: [IdempotentOrderService][idemservice], [V5][idemschema]. CustomerOrder không phải entity Customer. Căn cứ: [ProductController][pc], [OrderController][oc], [OrderService][os], [OrderStatus][status], [pom.xml][pom].

@@ -19,20 +19,20 @@ public class AdminReportRepository {
                    count(*) FILTER (WHERE status='SHIPPED') AS shipped_orders,
                    count(*) FILTER (WHERE status='DELIVERED') AS delivered_orders,
                    count(*) FILTER (WHERE status='CANCELLED') AS cancelled_orders,
-                   coalesce(sum(total_amount) FILTER (WHERE status='DELIVERED'), 0.00) AS delivered_value,
-                   coalesce(round(avg(total_amount) FILTER (WHERE status='DELIVERED'), 2), 0.00) AS average_value
+                   coalesce(sum(total_amount) FILTER (WHERE status='DELIVERED' AND currency='VND'), 0.00) AS delivered_value,
+                   coalesce(round(avg(total_amount) FILTER (WHERE status='DELIVERED' AND currency='VND'), 2), 0.00) AS average_value
             FROM customer_orders WHERE created_at >= :start AND created_at < :until
             """;
     public static final String DAILY_SQL = """
             SELECT (created_at AT TIME ZONE 'UTC')::date AS order_date,
                    count(*) AS delivered_orders, sum(total_amount) AS delivered_value
-            FROM customer_orders WHERE status='DELIVERED' AND created_at >= :start AND created_at < :until
+            FROM customer_orders WHERE status='DELIVERED' AND currency='VND' AND created_at >= :start AND created_at < :until
             GROUP BY order_date ORDER BY order_date ASC LIMIT :limit
             """;
     public static final String TOP_PRODUCTS_SQL = """
             SELECT p.id, p.name, p.active, sum(i.quantity) AS delivered_quantity, sum(i.subtotal) AS delivered_value
             FROM customer_orders o JOIN order_items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id
-            WHERE o.status='DELIVERED' AND o.created_at >= :start AND o.created_at < :until
+            WHERE o.status='DELIVERED' AND o.currency='VND' AND o.created_at >= :start AND o.created_at < :until
             GROUP BY p.id,p.name,p.active ORDER BY delivered_quantity DESC,p.id ASC LIMIT :limit
             """;
     public static final String LOW_STOCK_SQL = """

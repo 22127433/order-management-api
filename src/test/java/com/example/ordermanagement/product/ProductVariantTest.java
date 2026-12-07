@@ -28,4 +28,16 @@ class ProductVariantTest {
         p.changeAvailability(false);
         assertThatThrownBy(p.defaultVariant()::ensureSellable).isInstanceOf(ConflictException.class);
     }
+    @Test void variantDomainGuardsInvalidAmountsAndInactiveSkus() {
+        var p=new Product("Keyboard",null,BigDecimal.ONE,1);
+        assertThatThrownBy(()->new ProductVariant(p,BigDecimal.ONE,-1)).isInstanceOf(IllegalArgumentException.class);
+        for(var value:java.util.List.of(BigDecimal.ZERO,new BigDecimal("-1"),new BigDecimal("1000000000000"))){
+            assertThatThrownBy(()->p.defaultVariant().setPrice(value)).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThatThrownBy(()->p.defaultVariant().setPrice(null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(()->p.defaultVariant().ensureAvailable(0)).isInstanceOf(IllegalArgumentException.class);
+        p.defaultVariant().configure("KB","",BigDecimal.ONE,false);
+        assertThatThrownBy(p.defaultVariant()::ensureSellable).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(()->p.updateCatalogMetadata(" ",null)).isInstanceOf(IllegalArgumentException.class);
+    }
 }

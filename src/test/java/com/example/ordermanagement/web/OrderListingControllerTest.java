@@ -52,7 +52,7 @@ class OrderListingControllerTest {
         mvc.perform(get("/api/orders").with(user("1").roles(role)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(12))
                 .andExpect(jsonPath("$.content[0].status").value("CREATED"))
-                .andExpect(jsonPath("$.content[0].totalAmount").value(19.99))
+                .andExpect(jsonPath("$.content[0].totalAmount").value("19.99"))
                 .andExpect(jsonPath("$.content[0].createdAt").value("2026-11-21T10:00:00Z"))
                 .andExpect(jsonPath("$.content[0].items").doesNotExist())
                 .andExpect(jsonPath("$.page").value(0)).andExpect(jsonPath("$.size").value(20));
@@ -102,7 +102,7 @@ class OrderListingControllerTest {
 
     @Test
     void listingPermissionDoesNotOpenAdministrativeOrderActions() throws Exception {
-        for (String action : List.of("confirm", "ship", "deliver", "cancel")) {
+        for (String action : List.of("confirm", "ship", "deliver")) {
             mvc.perform(post("/api/orders/1/" + action).with(user("1").roles("CUSTOMER")))
                     .andExpect(status().isForbidden());
         }

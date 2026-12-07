@@ -235,7 +235,7 @@ class OrderStatusHistoryIT extends AuthenticatedIntegrationTest {
     void lateOrderOrStockUpdateFailureRollsBackEarlierHistoryInsert(String action) {
         long orderId = prepareAction(action);
         var before = databaseState();
-        String table = action.equals("create") || action.equals("cancel") ? "products" : "customer_orders";
+        String table = action.equals("create") || action.equals("cancel") ? "product_variants" : "customer_orders";
         rejectWrites(table, "UPDATE");
         try {
             assertThatThrownBy(() -> perform(action, orderId)).isInstanceOf(DataIntegrityViolationException.class);
@@ -328,7 +328,7 @@ class OrderStatusHistoryIT extends AuthenticatedIntegrationTest {
 
     private Map<String, List<Map<String, Object>>> databaseState() {
         Map<String, List<Map<String, Object>>> result = new LinkedHashMap<>();
-        for (String table : List.of("products", "customer_orders", "order_items", "stock_movements", "order_status_history", "order_idempotency")) {
+        for (String table : List.of("products", "product_variants", "customer_orders", "order_items", "stock_movements", "order_status_history", "order_idempotency")) {
             result.put(table, jdbc.queryForList("SELECT * FROM " + table + " ORDER BY id"));
         }
         return result;

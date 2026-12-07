@@ -54,7 +54,7 @@ public class VariantInventoryService {
         var rows=jdbc.query("SELECT id,movement_type,quantity_delta,stock_before,stock_after,reference_order_id,reason,created_at,product_id FROM stock_movements WHERE variant_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
                 (r,n)->new StockMovementResponse(r.getLong(1),r.getLong(9),StockMovementType.valueOf(r.getString(2)),r.getInt(3),r.getInt(4),r.getInt(5),r.getObject(6,Long.class),r.getString(7),r.getTimestamp(8).toInstant()),id,size,page*size);
         long total=jdbc.queryForObject("SELECT count(*) FROM stock_movements WHERE variant_id=?",Long.class,id);
-        return new PageResponse<>(rows,page,size,total,(int)((total+size-1)/size),(long)(page+1)*size>=total);
+        return new PageResponse<>(rows,page,size,total,(int)Math.min(Integer.MAX_VALUE,(total+size-1)/size),((long)page+1)*size>=total);
     }
     @Transactional(readOnly=true)
     public StockReconciliationResponse reconcile(Long id){

@@ -176,7 +176,7 @@ class AuthenticationAuthorizationIT extends JwtTestProperties {
     @ParameterizedTest
     @CsvSource({"POST,/api/products", "PUT,/api/products/1", "DELETE,/api/products/1", "POST,/api/products/1/restock",
             "GET,/api/products/1/stock-movements", "POST,/api/orders/1/confirm", "POST,/api/orders/1/ship",
-            "POST,/api/orders/1/deliver", "POST,/api/orders/1/cancel"})
+            "POST,/api/orders/1/deliver"})
     void customerIsForbiddenFromAdminOperationsEvenWithValidJwt(String method, String path) {
         assertThat(call(HttpMethod.valueOf(method), path, alice, Map.of()).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
@@ -205,7 +205,7 @@ class AuthenticationAuthorizationIT extends JwtTestProperties {
                 List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER"))));
         try {
             assertThatThrownBy(() -> products.restock(product, new RestockRequest(5, "test"))).isInstanceOf(AccessDeniedException.class);
-            assertThatThrownBy(() -> orders.cancel(order)).isInstanceOf(AccessDeniedException.class);
+            assertThatThrownBy(() -> orders.confirm(order)).isInstanceOf(AccessDeniedException.class);
             assertThat(orders.getById(order).userId()).isEqualTo(aliceId);
         } finally { SecurityContextHolder.clearContext(); }
         assertThat(stock(product)).isEqualTo(9);
@@ -291,7 +291,7 @@ class AuthenticationAuthorizationIT extends JwtTestProperties {
             jdbc.execute("INSERT INTO security_upgrade.order_idempotency(idempotency_key,request_payload,order_id,response_body) "
                     + "VALUES ('legacy-key','v1|1:1;',1,'{\"id\":1}')");
             Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                    .schemas(schema).defaultSchema(schema).load().migrate();
+                    .schemas(schema).defaultSchema(schema).target("6").load().migrate();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM security_upgrade.app_users", Long.class)).isZero();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM security_upgrade.customer_orders WHERE user_id IS NULL", Long.class)).isEqualTo(1);
             assertThat(jdbc.queryForObject("SELECT request_payload FROM security_upgrade.order_idempotency WHERE user_id IS NULL", String.class)).isEqualTo("v1|1:1;");
@@ -316,7 +316,7 @@ class AuthenticationAuthorizationIT extends JwtTestProperties {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         return response.getBody().path("id").asLong();
     }
-    private int stock(long product) { return jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id=?", Integer.class, product); }
+    private int stock(long product) { return jdbc.queryForObject("SELECT stock_quantity FROM product_variants WHERE product_id=?", Integer.class, product); }
     private ResponseEntity<JsonNode> create(String token, long product, int quantity, String key) {
         HttpHeaders headers = headers(token);
         if (key != null) { headers.set("Idempotency-Key", key); }

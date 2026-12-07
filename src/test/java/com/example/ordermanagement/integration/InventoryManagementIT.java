@@ -237,7 +237,7 @@ class InventoryManagementIT extends com.example.ordermanagement.support.Authenti
                     """);
             var before = jdbc.queryForList("SELECT * FROM adjustment_upgrade.stock_movements ORDER BY id");
             Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                    .schemas(schema).defaultSchema(schema).load().migrate();
+                    .schemas(schema).defaultSchema(schema).target("8").load().migrate();
             assertThat(jdbc.queryForList("SELECT * FROM adjustment_upgrade.stock_movements ORDER BY id")).isEqualTo(before);
             assertThat(jdbc.queryForObject("SELECT stock_quantity FROM adjustment_upgrade.products", Integer.class)).isEqualTo(15);
             jdbc.execute("""
@@ -290,12 +290,12 @@ class InventoryManagementIT extends com.example.ordermanagement.support.Authenti
                 CREATE FUNCTION test_reject_inventory_write() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN RAISE EXCEPTION 'Forced stock failure' USING ERRCODE = '23514'; END; $$
                 """);
-        jdbc.execute("CREATE TRIGGER test_reject_inventory_write BEFORE UPDATE OF stock_quantity ON products "
+        jdbc.execute("CREATE TRIGGER test_reject_inventory_write BEFORE UPDATE OF stock_quantity ON product_variants "
                 + "FOR EACH ROW EXECUTE FUNCTION test_reject_inventory_write()");
         try {
             assertThatThrownBy(() -> perform(type, product.id(), order)).isInstanceOf(DataIntegrityViolationException.class);
         } finally {
-            jdbc.execute("DROP TRIGGER IF EXISTS test_reject_inventory_write ON products");
+            jdbc.execute("DROP TRIGGER IF EXISTS test_reject_inventory_write ON product_variants");
             jdbc.execute("DROP FUNCTION IF EXISTS test_reject_inventory_write()");
         }
         assertThat(products.getById(product.id()).stockQuantity()).isEqualTo(before);
@@ -353,11 +353,11 @@ class InventoryManagementIT extends com.example.ordermanagement.support.Authenti
     @Test
     void historyPaginationUsesChronologicalIdTieBreakerAndProductFilter() throws Exception {
         long id = legacyProduct(13);
-        jdbc.update("""
+        jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("""
                 INSERT INTO stock_movements(product_id,movement_type,quantity_delta,stock_before,stock_after,reason,created_at)
                 SELECT ?, 'MANUAL_RESTOCK', 1, n-1, n, 'Fixture', '2026-01-01T00:00:00Z'::timestamptz
                 FROM generate_series(11,13) AS n
-                """, id);
+                """), id);
         product(1); // Another product's opening entry must not be counted.
         mvc.perform(get("/api/products/{id}/stock-movements?page=1&size=1&sort=createdAt,asc", id))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(2))
@@ -393,7 +393,7 @@ class InventoryManagementIT extends com.example.ordermanagement.support.Authenti
         long productId = legacyProduct(7);
         long orderId = jdbc.queryForObject("INSERT INTO customer_orders(status,total_amount,created_at) "
                 + "VALUES ('CREATED',3,now()) RETURNING id", Long.class);
-        jdbc.update("INSERT INTO order_items(order_id,product_id,quantity,unit_price,subtotal) VALUES (?,?,3,1,3)", orderId, productId);
+        jdbc.update(com.example.ordermanagement.support.SkuFixtures.withVariant("INSERT INTO order_items(order_id,product_id,quantity,unit_price,subtotal) VALUES (?,?,3,1,3)"), orderId, productId);
         assertThat(history(productId)).isEmpty();
         orders.cancel(orderId);
         var history = history(productId);
@@ -412,7 +412,7 @@ class InventoryManagementIT extends com.example.ordermanagement.support.Authenti
             jdbc.execute("INSERT INTO inventory_upgrade.products(name,price,stock_quantity) VALUES ('Legacy',1,7)");
             jdbc.execute("INSERT INTO inventory_upgrade.customer_orders(status,total_amount,created_at) VALUES ('CREATED',3,now())");
             Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                    .schemas(schema).defaultSchema(schema).load().migrate();
+                    .schemas(schema).defaultSchema(schema).target("4").load().migrate();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_upgrade.stock_movements", Long.class)).isZero();
             assertThat(jdbc.queryForObject("SELECT stock_quantity FROM inventory_upgrade.products", Integer.class)).isEqualTo(7);
             assertThat(jdbc.queryForObject("SELECT status FROM inventory_upgrade.customer_orders", String.class)).isEqualTo("CREATED");
@@ -500,7 +500,7 @@ class InventoryManagementIT extends com.example.ordermanagement.support.Authenti
     }
 
     private long legacyProduct(int stock) {
-        return jdbc.queryForObject("INSERT INTO products(name,price,stock_quantity) VALUES ('Legacy',1,?) RETURNING id", Long.class, stock);
+        return com.example.ordermanagement.support.SkuFixtures.product(jdbc,"Legacy",BigDecimal.ONE,stock,true);
     }
 
     private CreateOrderRequest request(Long id, int quantity) {

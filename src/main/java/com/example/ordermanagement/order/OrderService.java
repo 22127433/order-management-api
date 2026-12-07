@@ -47,9 +47,12 @@ public class OrderService {
         // Every inventory operation locks products in ascending id order to avoid
         // opposite lock acquisition when two orders contain the same products.
         Map<Long, Product> products = lockProducts(quantities);
+        if(productRepository.hiddenCategories(products.keySet())>0){throw new com.example.ordermanagement.common.ConflictException("Category is unavailable");}
+        if(products.values().stream().flatMap(p->p.getVariants().stream()).anyMatch(v->v.getId()!=null)){productRepository.lockVariants(products.keySet());}
         quantities.forEach((id, quantity) -> {
             Product product = products.get(id);
             product.ensureActive();
+            if(!product.defaultVariant().isActive()){throw new com.example.ordermanagement.common.ConflictException("Variant is inactive and cannot be ordered");}
             product.ensureStockAvailable(quantity);
         });
 
@@ -77,6 +80,8 @@ public class OrderService {
         Map<Long,Product> locked=new TreeMap<>();
         new java.util.TreeSet<>(parents.values()).forEach(id->locked.put(id,productRepository.findByIdForUpdate(id)
                 .orElseThrow(()->new ResourceNotFoundException("Product",id))));
+        productRepository.lockVariants(locked.keySet());
+        if(productRepository.hiddenCategories(locked.keySet())>0){throw new com.example.ordermanagement.common.ConflictException("Category is unavailable");}
         Map<Long,com.example.ordermanagement.product.ProductVariant> selected=new TreeMap<>();
         parents.forEach((id,parent)->selected.put(id,locked.get(parent).getVariants().stream().filter(v->id.equals(v.getId())).findFirst().orElseThrow()));
         selected.forEach((id,v)->{v.ensureSellable();v.ensureAvailable(quantities.get(id));});

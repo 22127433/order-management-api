@@ -65,7 +65,7 @@ class SecurityControllerTest {
     @ParameterizedTest
     @CsvSource({"POST,/api/products", "PUT,/api/products/1", "DELETE,/api/products/1",
             "POST,/api/products/1/restock", "GET,/api/products/1/stock-movements",
-            "POST,/api/orders/1/cancel", "POST,/api/orders/1/confirm", "POST,/api/orders/1/ship", "POST,/api/orders/1/deliver"})
+            "POST,/api/orders/1/confirm", "POST,/api/orders/1/ship", "POST,/api/orders/1/deliver"})
     void customerCannotPerformAdministrativeOperations(String method, String path) throws Exception {
         mvc.perform(request(HttpMethod.valueOf(method), path).with(jwt().jwt(j -> j.subject("1"))
                         .authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))

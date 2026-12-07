@@ -77,7 +77,11 @@ public class Product {
         this.price = normalizedPrice;
     }
 
-    public void updateCatalogMetadata(String name, String description) { this.name=name.strip(); this.description=description; if(metadataRevision==Long.MAX_VALUE) { throw new ConflictException("Metadata revision overflow"); } metadataRevision++; }
+    public void updateCatalogMetadata(String name,String description) {
+        if(metadataRevision==Long.MAX_VALUE){throw new ConflictException("Metadata revision overflow");}
+        if(name==null || name.isBlank() || name.length()>120 || description!=null && description.length()>2000){throw new IllegalArgumentException("Invalid metadata");}
+        this.name=name.strip();this.description=description;metadataRevision++;
+    }
     public ProductVariant defaultVariant() {
         if (variants.size()!=1) { throw new ConflictException("Select a variant for this product"); }
         return variants.getFirst();

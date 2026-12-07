@@ -38,3 +38,8 @@ Use the latest snapshot's element UIDs for `click`; inspect `node $cli <command>
 Anonymous startup attempts session restoration: `/api/auth/refresh` can correctly return 401 when no refresh cookie exists. Catalog/categories must still return 200 and the page must remain usable. This expected response is different from an uncaught UI exception.
 
 On 2026-12-07, the installed MCP/CLI opened the loopback Docker website, returned its accessibility tree, captured a screenshot, inspected 200 catalog/category responses and clicked the Vietnamese/English switch. This manual smoke check does not replace PostgreSQL or end-to-end regression tests.
+
+
+For an isolated review window after all browser/persistence/seed checks, run `scripts/check-website.ps1 -ReviewSeconds 900`. It writes a generated `.cache/oma-web-check-*.review.json` with the loopback URL and a release-file path, never credentials. Remove that generated hold file to finish early; cleanup otherwise runs after the bounded timeout. Default CI runs do not pause.
+
+The native MCP tools were subsequently loaded and used for search/SKU selection, registration, address/cart/COD checkout, customer cancellation/history and mobile/English checks. A stale post-checkout banner was found, fixed and rechecked on the rebuilt frontend. This evidence is separate from automated Playwright assertions.

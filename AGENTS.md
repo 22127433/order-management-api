@@ -2,38 +2,34 @@
 
 ## Project Structure & Module Organization
 
-This Java 21 / Spring Boot monolith uses Maven. Source lives in `src/main/java/com/example/ordermanagement/`, grouped into `auth`, `security`, `product`, `order`, `inventory`, `report`, `observability`, `common`, and `config`. Keep controllers, services, repositories, entities, and DTOs within feature packages.
+This repository contains a Java 21/Spring Boot monolith and a React/TypeScript storefront. Backend feature packages live under `src/main/java/com/example/ordermanagement/`; tests mirror them under `src/test/java/`, including `web`, `integration`, and shared `support` fixtures. Configuration and versioned Flyway SQL live in `src/main/resources/`.
 
-Configuration and Flyway migrations live in `src/main/resources/`. Tests mirror application packages under `src/test/java/`, with `web`, `integration`, and `support` directories. `scripts/` contains developer tools; `deploy/` contains PostgreSQL/Nginx configuration. See `requests.http` for examples and `DEPLOYMENT.md` for deployment.
+Frontend pages, API/auth clients, localization, and shared components live in `frontend/src/`; browser tests are in `frontend/e2e/`. `scripts/` contains local/demo/verification tools; `deploy/` contains PostgreSQL and HTTPS examples. Read README and WEBSITE_IMPLEMENTATION before making contract changes.
 
 ## Build, Test, and Development Commands
 
-Use the Maven Wrapper with JDK 21:
+- `./mvnw clean test`: backend unit, MVC, and security tests.
+- `./mvnw clean verify -Pintegration`: PostgreSQL Testcontainers tests and coverage gates; requires Docker.
+- `npm --prefix frontend ci`: install the locked frontend dependencies.
+- `npm --prefix frontend run dev`: Vite development server with same-origin API proxy.
+- `npm --prefix frontend run format:check`, `run lint`, `test`, and `run build`: formatting, lint, component tests, and TypeScript/production build.
+- `docker compose -f compose.website.yaml --env-file .env.website up -d --build --wait`: complete local website after `scripts/init-website.ps1`.
+- `scripts/check-website.ps1`: isolated browser workflow and persistence verification.
 
-- `./mvnw clean package`: compile, run unit/MVC tests, and package the executable JAR.
-- `./mvnw test`: run unit, MVC, and security tests without Docker.
-- `./mvnw verify -Pintegration`: additionally run PostgreSQL Testcontainers integration tests; Docker must be available.
-- `docker compose up -d --wait postgres`: start the local database.
-- `docker compose --profile app up -d --build --wait`: run both API and database.
-
-On Windows, substitute `.\mvnw.cmd` for `./mvnw`. Run `.\scripts\init-local.ps1`, configure the ignored `.env`, then `.\scripts\run-local.ps1`. Maven alone does not load `.env`.
+On Windows use `.\mvnw.cmd` and `npm.cmd`. Maven alone does not load `.env`.
 
 ## Coding Style & Naming Conventions
 
-Use four-space indentation, `UpperCamelCase` classes, `lowerCamelCase` methods/fields, and lowercase packages. Follow existing formatting; no formatter or lint plugin is configured. Use constructor injection, validated request DTOs, DTO responses, and existing exception handling. Do not introduce Lombok. Use `BigDecimal` for monetary values.
+Use four-space Java indentation, constructor injection, validated DTOs, feature packages, and BigDecimal money; no Lombok. Frontend uses two-space Prettier formatting, TypeScript, and PascalCase components. Java has no enforced formatter. Keep existing error responses and database pagination patterns.
 
 ## Transaction & Database Rules
 
-Keep stock changes and their histories atomic. Preserve pessimistic locks: existing order first, then products in ascending ID order. Preserve ownership checks and user-scoped idempotency. Add new `V<N>__description.sql` migrations; never edit applied migrations.
+SKU owns price/stock. Preserve transaction boundaries and lock order: existing Order, ascending Products, ascending SKUs; checkout claims its receipt before Cart. Keep stock/order/cart/COD/history/receipt writes atomic. Never edit applied migrations. Preserve unknown legacy currency and principal-derived ownership.
 
 ## Testing Guidelines
 
-Use JUnit 5, Mockito, AssertJ, MockMvc, and PostgreSQL Testcontainers. Name unit/MVC classes `*Test` and integration classes `*IT`; use descriptive method names. Cover changed validation, authorization, rollback, and concurrency behavior. Mock repository tests cannot prove database locking. The integration profile requires 90% line/80% branch coverage. Report actual commands and results, including unavailable checks.
+Use JUnit 5/Mockito/MockMvc (`*Test`) and real PostgreSQL Testcontainers (`*IT`). Integration coverage requires 90% lines/80% branches. Vitest/Testing Library cover components; Playwright covers browser flows. Mock tests cannot prove locking. Report actual failures/skips and run relevant authorization, rollback, and concurrency tests.
 
-## Commit & Pull Request Guidelines
+## Commit, PR & Security Guidelines
 
-History uses prefixes such as `feat:`, `refactor:`, `build:`, and `docs:` followed by concise imperative descriptions. Keep commits focused. PRs should explain behavior changes, validation performed, migration implications, and related issues when applicable. Update README, OpenAPI, and HTTP examples when contracts change. CI verifies tests and Docker tooling.
-
-## Security & Configuration
-
-Never commit real credentials, tokens, `.env`, build output, or IDE caches. Keep `.env.example` safe. Never log secrets or request bodies. Production Swagger is disabled; preserve management endpoint restrictions.
+History uses `feat:`, `fix:`, `refactor:`, `build:`, and `docs:`. Keep commits focused; describe tests, API/migration impact, and limitations in PRs. Update README/OpenAPI/HTTP examples for contract changes. Never commit real credentials, cookies/tokens, `.env*`, uploads, build output, or IDE caches; only `.env.example` is versioned. Never log bodies/secrets. Preserve CSRF and management endpoint restrictions.

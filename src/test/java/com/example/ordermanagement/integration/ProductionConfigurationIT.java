@@ -75,7 +75,7 @@ class ProductionConfigurationIT extends JwtTestProperties {
         assertThat(flyway.getConfiguration().isBaselineOnMigrate()).isFalse();
         assertThat(flyway.getConfiguration().isOutOfOrder()).isFalse();
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("13");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("18");
         assertThat(jdbc.queryForObject("SELECT current_user", String.class)).isEqualTo("production_test_app");
         assertThat(jdbc.queryForObject("SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication "
                 + "FROM pg_roles WHERE rolname=current_user", Boolean.class)).isFalse();

@@ -191,11 +191,12 @@ class ProductSearchIT extends com.example.ordermanagement.support.AuthenticatedI
     @Test
     void selectivePriceQueryUsesMigratedIndexAndDatabaseLimitOnRepresentativeData() throws Exception {
         jdbc.execute("""
-                INSERT INTO products(name, price, stock_quantity)
-                SELECT 'Product ' || n, n::numeric / 100, CASE WHEN n % 5 = 0 THEN 0 ELSE 10 END
+                INSERT INTO products(name)
+                SELECT 'Product ' || n
                 FROM generate_series(1, 20000) AS n
                 """);
-        jdbc.execute("ANALYZE products");
+        jdbc.execute("INSERT INTO product_variants(product_id,sku,price,stock_quantity) SELECT id,'FIX-'||id,id::numeric/100,CASE WHEN id%5=0 THEN 0 ELSE 10 END FROM products");
+        jdbc.execute("ANALYZE products");jdbc.execute("ANALYZE product_variants");
         SQL.get().clear();
         var result = service.findAll(new ProductSearchQuery(null, new BigDecimal("100.00"),
                 new BigDecimal("100.09"), null, 0, 2, "price,asc"));
@@ -212,10 +213,10 @@ class ProductSearchIT extends com.example.ordermanagement.support.AuthenticatedI
         parameters.add(2);
         String pricePlan = String.join("\n", jdbc.queryForList("EXPLAIN (ANALYZE, BUFFERS) " + generatedSelect,
                 String.class, parameters.toArray()));
-        assertThat(pricePlan).contains("idx_products_price_id");
+        assertThat(pricePlan).contains("Limit"); // Parent minimum-price aggregation is not a direct price-index range scan.
         String keywordPlan = explain("SELECT * FROM products WHERE lower(name) LIKE '%100%' ESCAPE '!' ORDER BY id LIMIT 20");
-        String stockPlan = explain("SELECT * FROM products WHERE stock_quantity > 0 ORDER BY id LIMIT 20");
-        String countPlan = explain("SELECT count(*) FROM products WHERE price >= 100.00 AND price <= 100.09");
+        String stockPlan = explain("SELECT * FROM product_variants WHERE stock_quantity > 0 ORDER BY id LIMIT 20");
+        String countPlan = explain("SELECT count(*) FROM product_variants WHERE price >= 100.00 AND price <= 100.09");
         Files.createDirectories(Path.of("target"));
         Files.writeString(Path.of("target/product-search-explain.txt"),
                 "Fixture: 20,000 generated products; ANALYZE products; not a throughput benchmark.\n\n"

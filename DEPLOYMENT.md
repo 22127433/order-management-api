@@ -1,6 +1,6 @@
 # Deployment Runbook: Linux and Docker Compose
 
-[README](README.md) · [Verification evidence](PORTFOLIO_REVIEW.md)
+[README](README.md) · [Website verification](WEBSITE_IMPLEMENTATION.md) ? [Historical API evidence](PORTFOLIO_REVIEW.md)
 
 This is a **single-server deployment baseline**, not a claim of high availability or security certification. No cloud account, paid resource, registry publication or public deployment is created by this repository. Use a Linux server you control, with Docker Engine + Compose v2, Git, curl, OpenSSL, Python 3 (secret initialization below) and a maintained Nginx installation. Allow capacity for the API's 1 GiB limit, PostgreSQL's 512 MiB limit, OS/proxy and image builds; measure actual workload before sizing. [Docker's Ubuntu installation guide](https://docs.docker.com/engine/install/ubuntu/) includes supported installation/firewall guidance. Only SSH and HTTPS/HTTP should be reachable from outside; database port 5432 and backend port 8080 are not public services.
 
@@ -152,7 +152,7 @@ The restored objects belong to the new application role; Flyway validates the re
 
 - [ ] Both services healthy; API runs as UID 10001 with read-only root, DB has no host port and API binds loopback only.
 - [ ] Readiness and liveness return 200 internally; root/probes reveal no database/component details. An unhealthy DB causes readiness to fail without making liveness depend on DB.
-- [ ] Flyway is at the expected version (currently V13), validates checksums and preserves pre-release rows; no test accounts/demo products were seeded.
+- [ ] Flyway is at the expected version (currently V18), validates checksums and preserves pre-release rows; no test accounts/demo products were seeded.
 - [ ] HTTPS has a trusted, correctly named, renewable certificate; HTTP redirects, backend ports are inaccessible externally and Swagger/Actuator are blocked by Nginx.
 - [ ] Anonymous protected requests return 401; CUSTOMER cannot manage inventory/read another owner's order; ADMIN login works and bootstrap is now disabled/cleared.
 - [ ] With operator-approved disposable data, create an order, retry its idempotency key and verify one order/deduction; confirm/ship/deliver and inspect histories. Use an Idempotency-Key for restock/adjustment retries; unkeyed calls can apply stock changes again.
@@ -161,3 +161,42 @@ The restored objects belong to the new application role; Flyway validates the re
 - [ ] Graceful stop completes within the configured window, and restart alerts/renewal/backup schedules have an assigned operator.
 
 [smoke-production.sh](scripts/smoke-production.sh) covers the container/configuration subset using generated secrets and a disposable `oma-smoke-*` project: fresh/repeated Flyway, role privileges, endpoint exposure, graceful stop, persistence and dump/restore. It never accepts a production project/env file and removes only its own test volume. It does not contact a real domain, verify real certificate renewal/firewalls, simulate production load or execute the authenticated business demo.
+
+
+## Full website deployment (API + static React UI)
+
+Use `compose.website.yaml` **instead of** the API-only file above. It starts private PostgreSQL/API services and a non-root static Nginx container bound only to `127.0.0.1:3000`. It has independent `technest_website_db` and `technest_website_images` volumes; never accidentally switch project names against an existing installation. No public deployment has been performed by this project.
+
+1. Complete the dependency/advisory review in [SECURITY_REVIEW.md](SECURITY_REVIEW.md) before exposing this application to the internet. Build/test a reviewed checkout and retain both API and frontend images.
+2. Create a protected `.env.website` using the secure Python initializer above with its output filename changed to `.env.website`. Add `WEB_PORT=3000`, `BROWSER_COOKIE_SECURE=true`, `SHOP_SHIPPING_FEE=30000` and an immutable `WEB_IMAGE` tag matching the API release. Supply one-time ADMIN credentials in the protected file, never as a command-line password.
+3. Set image tags in the protected file and build them: `docker compose -f compose.website.yaml --env-file .env.website build`. Run `config --quiet`, then `up -d --wait --wait-timeout 240` with the same options. Verify the site through loopback. Keep expiration disabled during review/import of old unconfirmed orders if appropriate.
+4. Install [technest.conf](deploy/nginx/technest.conf) as the host Nginx include, replacing all domain/certificate placeholders. It proxies the **whole origin** to port 3000 and permits 6 MB requests for image uploads. The API-only 64 KB proxy configuration is unsuitable for this website. Run `nginx -t`, reload and verify trusted HTTPS before using browser login with Secure cookies. Never enable permissive CORS to work around a proxy mistake.
+5. Verify ADMIN login, disable/clear bootstrap credentials and recreate the API. CUSTOMER registration must still be unable to select ADMIN. Test refresh, CSRF, owned checkout, cancellation, fulfillment, separate COD collection and private images. Restart/recreate all services and verify orders and uploaded images persist.
+
+The container Nginx throttles login/registration only. Behind a host proxy its TCP peer may be shared by all visitors, so this is a shared allowance, not reliable end-user per-IP enforcement. A larger real deployment needs deliberately trusted real-IP configuration and verified abuse limits. The host example does not trust arbitrary client forwarding headers. No TLS certificate, renewal, host firewall or public-domain behavior has been verified here.
+
+### Consistent website backup
+
+Stop the web/API writers during a coordinated DB + image backup; the database stays running. Run as the trusted operator from the repository root with `API_IMAGE` set to the verified runtime tag (no secrets in the variable). These are Linux shell commands; `dc` always targets the same standalone project:
+
+```sh
+dc() { docker compose -f compose.website.yaml --env-file .env.website -p technest "$@"; }
+umask 077
+mkdir -p backups
+chmod 700 backups
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+dc stop web api
+dc exec -T postgres sh -c 'exec pg_dump --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --format=custom --no-owner --no-acl' > "backups/$stamp.dump"
+api_container=$(dc ps --all -q api)
+docker run --rm --network none --read-only --volumes-from "$api_container:ro" --entrypoint tar "$API_IMAGE" -C /app/uploads -cf - . > "backups/$stamp-images.tar"
+# Continue only after both commands succeeded; record the matching image IDs and archive checksums.
+dc up -d --wait --wait-timeout 240
+```
+
+Protect/encrypt and copy **both** matching archives off-host. These archives are sensitive even though Git ignores `backups/`. Keep secrets/TLS recovery material separately. The API-only `backup-db.sh` selects `compose.production.yaml`; do not use its defaults for the website stack.
+
+Rehearse recovery into a **new isolated project and volumes**, using the same DB role name and compatible images, bootstrap/expiration disabled, another loopback port and a protected recovery env file. Start only PostgreSQL, use `pg_restore --exit-on-error --no-owner --no-acl --role "$APP_DB_USER"` as the DB administrator, then `compose create api` to create the image volume without starting application writers. Mount that stopped API container's volumes in a one-off helper using the same API image and extract the matching tar into `/app/uploads`; retain UID/GID 10001 ownership. Start API/web only after both restores succeed. Check rows, image reads, stock/history reconciliation and ownership before any traffic cutover. Do not restore over the running production DB.
+
+### Migration and rollback warning
+
+V14 removes the old Product price/stock columns after moving data to default SKUs. An old pre-SKU API image is **incompatible** with the new schema. Take a tested backup and maintenance window before migration. Prefer forward fixes; restoring both DB/images from the matching backup requires explicit recovery and loses later writes. Legacy currency stays NULL until ADMIN confirms SKU VND prices; do not bulk relabel historical orders as VND.

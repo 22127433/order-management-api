@@ -210,7 +210,7 @@ class OrderIdempotencyIT extends com.example.ordermanagement.support.Authenticat
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"order_idempotency", "products"})
+    @ValueSource(strings = {"order_idempotency", "product_variants"})
     void lateSqlFailureRollsBackKeyOrderStockAndJournalThenAllowsRetry(String table) {
         long productId = product(10);
         jdbc.execute("""
@@ -266,7 +266,7 @@ class OrderIdempotencyIT extends com.example.ordermanagement.support.Authenticat
                     .schemas(schema).defaultSchema(schema).target("4").load().migrate();
             jdbc.execute("INSERT INTO idempotency_upgrade.customer_orders(status,total_amount,created_at) VALUES ('CREATED',0,now())");
             Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                    .schemas(schema).defaultSchema(schema).load().migrate();
+                    .schemas(schema).defaultSchema(schema).target("5").load().migrate();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM idempotency_upgrade.order_idempotency", Long.class)).isZero();
             assertThat(jdbc.queryForObject("SELECT count(*) FROM idempotency_upgrade.customer_orders", Long.class)).isEqualTo(1);
             // Check that the deferred trigger resolves the table in its own schema, not public.

@@ -409,7 +409,8 @@ Content-Type: application/json
 
 {"quantity":1,"reason":"Forbidden customer operation"}
 
-### 64. CUSTOMER Cannot Cancel Even Its Own Order -> 403
+### 64. CUSTOMER repeat cancellation -> 409 (request 11 already cancelled this own order)
+# CUSTOMER may cancel its own CREATED order; foreign orders remain 404.
 POST {{baseUrl}}/api/orders/{{orderId}}/cancel
 Authorization: Bearer {{customerToken}}
 
@@ -876,3 +877,226 @@ Authorization: Bearer {{customerToken}}
 ### 149. Invalid reconciliation product ID -> 400
 GET {{baseUrl}}/api/products/0/stock-reconciliation
 Authorization: Bearer {{adminToken}}
+
+
+# ============================================
+# Website/SKU flow (V14-V18)
+# Use :3000 for the full website proxy or :8080 for local API development.
+# Existing loginAdmin/loginCustomer named requests above supply Bearer credentials.
+# Send in sequence. These requests intentionally create local demo records.
+# IDs and cart revision are read from responses, never assumed to be 1.
+# Change operation keys for NEW intentions; preserve them for retries.
+@storeProductId = {{createStoreProduct.response.body.$.id}}
+@storeVariantId = {{storeAdminDetail.response.body.$.variants[0].id}}
+@storeCategoryId = {{createStoreCategory.response.body.$.id}}
+@storeOptionId = {{createStoreOption.response.body.$}}
+@storeValueId = {{createStoreValue.response.body.$}}
+@storeAddressId = {{createStoreAddress.response.body.$.id}}
+@checkoutKey = website-checkout-change-for-new-intent
+@variantAdjustmentKey = website-adjustment-change-for-new-intent
+
+### Website 01. Create category -> 201 (slug must be unique)
+# @name createStoreCategory
+POST {{baseUrl}}/api/admin/categories
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"slug":"workspace-demo","nameVi":"G?c l?m vi?c","nameEn":"Desk essentials","active":true}
+
+### Website 02. Create draft Product + one default SKU -> 201
+# @name createStoreProduct
+POST {{baseUrl}}/api/products
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"name":"B?n ph?m Compact 75","description":"B?n ph?m c? cho g?c l?m vi?c","price":750000,"stockQuantity":10}
+
+### Website 03. Read draft SKU ID (not yet confirmed VND) -> 200
+# @name storeAdminDetail
+GET {{baseUrl}}/api/admin/catalog/products/{{storeProductId}}?lang=vi
+Authorization: Bearer {{adminToken}}
+
+### Website 04. Assign category, revision 0 -> 1
+PATCH {{baseUrl}}/api/admin/catalog/products/{{storeProductId}}/category
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"categoryId":{{storeCategoryId}},"expectedMetadataRevision":0}
+
+### Website 05. English translation, revision 1 -> 2
+PUT {{baseUrl}}/api/admin/catalog/products/{{storeProductId}}/translations/en
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"name":"Compact 75 Mechanical Keyboard","description":"A compact workspace essential.","expectedMetadataRevision":1}
+
+### Website 06. Add option before confirming active SKUs -> 201 / scalar ID
+# @name createStoreOption
+POST {{baseUrl}}/api/admin/catalog/products/{{storeProductId}}/options
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"code":"color","nameVi":"M?u","nameEn":"Color"}
+
+### Website 07. Add allowed option value -> 201 / scalar ID
+# @name createStoreValue
+POST {{baseUrl}}/api/admin/catalog/products/{{storeProductId}}/options/{{storeOptionId}}/values
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"code":"white","labelVi":"Tr?ng","labelEn":"White"}
+
+### Website 08. Confirm default SKU in whole VND -> 200, stock remains 10
+PUT {{baseUrl}}/api/admin/catalog/products/{{storeProductId}}/variants/{{storeVariantId}}
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{"sku":"DEMO-{{storeProductId}}-WHITE","price":750000,"active":true,"valueIds":[{{storeValueId}}]}
+
+### Website 09. Public catalog with database filtering/pagination
+GET {{baseUrl}}/api/catalog/products?lang=en&category={{storeCategoryId}}&keyword=keyboard&minPrice=100000&maxPrice=1000000&inStock=true&page=0&size=12&sort=price,asc
+
+### Website 10. Public detail: only sellable variants; Vietnamese fallback for missing English
+GET {{baseUrl}}/api/catalog/products/{{storeProductId}}?lang=vi
+
+### Website 11. ADMIN can inspect inactive products (public cannot)
+GET {{baseUrl}}/api/admin/catalog/products?active=false&page=0&size=20
+Authorization: Bearer {{adminToken}}
+
+### Website 12. Upload a real local image -> 201
+# Replace the absolute path below with your own JPEG/PNG/WebP; <=5 MB and <=4096 each dimension.
+# POST {{baseUrl}}/api/admin/catalog/products/{{storeProductId}}/images
+# Authorization: Bearer {{adminToken}}
+# Content-Type: multipart/form-data; boundary=local-image
+#
+# --local-image
+# Content-Disposition: form-data; name="file"; filename="photo.png"
+# Content-Type: image/png
+#
+# < C:/YOUR_LOCAL_PATH/photo.png
+# --local-image--
+
+### Website 13. Save current user's profile
+PUT {{baseUrl}}/api/me
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{"displayName":"Demo Customer","phone":"0900000000"}
+
+### Website 14. Save owned delivery address -> 201
+# @name createStoreAddress
+POST {{baseUrl}}/api/me/addresses
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{"recipient":"Demo Customer","phone":"0900000000","province":"H? Ch? Minh","district":"Qu?n 1","ward":"B?n Ngh?","line1":"1 Demo Street","defaultAddress":true}
+
+### Website 15. Add SKU to server cart (does not reserve stock)
+POST {{baseUrl}}/api/cart/items
+Authorization: Bearer {{customerToken}}
+Content-Type: application/json
+
+{"variantId":{{storeVariantId}},"quantity":1}
+
+### Website 16. Read cart revision immediately before checkout
+# @name storeCart
+GET {{baseUrl}}/api/cart?lang=vi
+Authorization: Bearer {{customerToken}}
+
+### Website 17. Checkout -> 201, exact amounts encoded as strings, cart cleared atomically
+# @name storeCheckout
+POST {{baseUrl}}/api/checkout
+Authorization: Bearer {{customerToken}}
+Idempotency-Key: {{checkoutKey}}
+Content-Type: application/json
+
+{"cartRevision":{{storeCart.response.body.$.revision}},"addressId":{{storeAddressId}},"note":"Call before delivery","paymentMethod":"COD"}
+
+### Website 18. Same receipt retry -> 200, same order, no second stock deduction
+# Do not rerun storeCart before this request; its original revision is part of the attempted payload.
+POST {{baseUrl}}/api/checkout
+Authorization: Bearer {{customerToken}}
+Idempotency-Key: {{checkoutKey}}
+Content-Type: application/json
+
+{"cartRevision":{{storeCart.response.body.$.revision}},"addressId":{{storeAddressId}},"note":"Call before delivery","paymentMethod":"COD"}
+
+### Website 19. Conflicting checkout payload -> 409
+POST {{baseUrl}}/api/checkout
+Authorization: Bearer {{customerToken}}
+Idempotency-Key: {{checkoutKey}}
+Content-Type: application/json
+
+{"cartRevision":{{storeCart.response.body.$.revision}},"addressId":{{storeAddressId}},"note":"Different payload","paymentMethod":"COD"}
+
+### Website 20. Owned fulfillment / immutable delivery and monetary snapshots
+GET {{baseUrl}}/api/orders/{{storeCheckout.response.body.$.order.id}}/fulfillment?lang=en
+Authorization: Bearer {{customerToken}}
+
+### Website 21. ADMIN confirm
+POST {{baseUrl}}/api/orders/{{storeCheckout.response.body.$.order.id}}/confirm
+Authorization: Bearer {{adminToken}}
+
+### Website 22. ADMIN ship
+POST {{baseUrl}}/api/orders/{{storeCheckout.response.body.$.order.id}}/ship
+Authorization: Bearer {{adminToken}}
+
+### Website 23. ADMIN deliver (still UNCOLLECTED)
+POST {{baseUrl}}/api/orders/{{storeCheckout.response.body.$.order.id}}/deliver
+Authorization: Bearer {{adminToken}}
+
+### Website 24. ADMIN explicitly records COD collection; repeat is harmless
+POST {{baseUrl}}/api/admin/orders/{{storeCheckout.response.body.$.order.id}}/cod/collect
+Authorization: Bearer {{adminToken}}
+
+### Website 25. CUSTOMER cancel (use a DIFFERENT own CREATED order; completed order above returns 409)
+# @prompt createdOrderId Enter your own CREATED order ID
+POST {{baseUrl}}/api/orders/{{createdOrderId}}/cancel
+Authorization: Bearer {{customerToken}}
+
+### Website 26. SKU stock adjustment; repeat identical key/body replays -> 200
+POST {{baseUrl}}/api/admin/variants/{{storeVariantId}}/adjust-stock
+Authorization: Bearer {{adminToken}}
+Idempotency-Key: {{variantAdjustmentKey}}
+Content-Type: application/json
+
+{"delta":-1,"reason":"Demo damaged item"}
+
+### Website 27. SKU history / database pagination
+GET {{baseUrl}}/api/admin/variants/{{storeVariantId}}/stock-movements?page=0&size=20
+Authorization: Bearer {{adminToken}}
+
+### Website 28. Read-only SKU reconciliation
+GET {{baseUrl}}/api/admin/variants/{{storeVariantId}}/stock-reconciliation
+Authorization: Bearer {{adminToken}}
+
+### Website 29. VND summary (inclusive UTC order-creation dates; not payment gateway revenue)
+GET {{baseUrl}}/api/admin/shop-reports/summary?from={{reportFrom}}&to={{reportTo}}
+Authorization: Bearer {{adminToken}}
+
+### Website 30. Low-stock variants
+GET {{baseUrl}}/api/admin/shop-reports/low-stock?threshold=5&limit=20
+Authorization: Bearer {{adminToken}}
+
+### Browser 01. Obtain XSRF-TOKEN cookie (REST Client cookie jar must be enabled)
+GET {{baseUrl}}/api/auth/csrf
+
+### Browser 02. Login with cookie/header CSRF pair
+# @prompt xsrfToken Copy your local XSRF-TOKEN cookie value; never commit it
+# @prompt browserEmail Enter your local account email
+# @prompt browserPassword Enter your local account password
+POST {{baseUrl}}/api/auth/web/login
+X-XSRF-TOKEN: {{xsrfToken}}
+Content-Type: application/json
+
+{"email":"{{browserEmail}}","password":"{{browserPassword}}"}
+
+### Browser 03. Rotate HttpOnly refresh cookie; missing CSRF returns 403
+# @prompt xsrfToken Current XSRF-TOKEN cookie value
+POST {{baseUrl}}/api/auth/refresh
+X-XSRF-TOKEN: {{xsrfToken}}
+
+### Browser 04. Logout -> 204 (does not immediately revoke an unexpired access JWT)
+# @prompt xsrfToken Current XSRF-TOKEN cookie value
+POST {{baseUrl}}/api/auth/logout
+X-XSRF-TOKEN: {{xsrfToken}}
