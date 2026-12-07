@@ -26,3 +26,10 @@ Subsequent sections record actual verification, not planned capabilities or old 
 - Checkout claims its user-scoped receipt before locking the cart. The shared OrderService performs SKU stock deductions; shipping/COD, cart clearing and the receipt use the same transaction.
 - CUSTOMER may cancel an owned CREATED order. A database trigger voids uncollected COD in both manual and scheduled cancellation transactions. Delivery and COD collection remain separate.
 - Focused Maven verification passed 46 unit cases and 7 PostgreSQL cases, including two concurrent keyed checkouts, injected COD failure rollback, snapshots, authorization, stale carts and SKU adjustment receipts. Full regression/coverage verification remains pending.
+
+## Browser authentication
+
+- V17 stores only SHA-256 hashes of random 256-bit opaque refresh tokens. Rotation keeps a fixed 14-day family expiry; used-token replay revokes the family before returning 401. Access JWTs are not immediately revoked by logout.
+- Cookie authentication endpoints require a same-origin CSRF header/cookie pair. Refresh cookies are HttpOnly/SameSite=Strict and Secure by default in production; loopback HTTP Compose explicitly disables Secure.
+- Clean focused Maven verification passed 3 unit cases and 4 PostgreSQL/security cases (rotation, reuse, expiry without sleeping, logout, missing CSRF, hostile Origin and actual double-submit cookies).
+- An IDE compiler had emitted an error stub into target during an earlier incremental run. Verification was repeated with `clean`; a local ignored VS Code setting disables automatic compilation while Maven owns target.

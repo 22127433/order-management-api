@@ -20,3 +20,6 @@ logging:
   level:
     root: INFO
     com.example.ordermanagement: INFO
+app:
+  browser:
+    cookie-secure: ${BROWSER_COOKIE_SECURE:true}

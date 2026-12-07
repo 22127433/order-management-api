@@ -83,6 +83,12 @@ server:
     include-message: never
     include-stacktrace: never
 app:
+  browser:
+    cookie-secure: ${BROWSER_COOKIE_SECURE:false}
+  checkout:
+    shipping-fee: ${SHOP_SHIPPING_FEE:30000}
+  images:
+    directory: ${IMAGE_STORAGE_DIRECTORY:uploads}
   order-expiration:
     enabled: ${ORDER_EXPIRATION_ENABLED:true}
     ttl: ${ORDER_EXPIRATION_TTL:30m}
