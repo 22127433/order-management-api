@@ -44,8 +44,15 @@ $composeArguments = @('compose', '--env-file', $fixtureEnvironment, '--project-n
 
 function Invoke-FixtureCompose {
     param([string[]]$Arguments)
-    & docker @composeArguments @Arguments
-    if ($LASTEXITCODE -ne 0) { throw 'Disposable demo Compose command failed.' }
+    # Docker writes normal progress to stderr. Windows PowerShell must use the
+    # native exit code rather than treat that progress as a terminating error.
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & docker @composeArguments @Arguments 2>&1 | ForEach-Object { Write-Host $_ }
+        $composeExitCode = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previousPreference }
+    if ($composeExitCode -ne 0) { throw 'Disposable demo Compose command failed.' }
 }
 
 try {
@@ -91,7 +98,7 @@ try {
 } finally {
     try {
         # Project and filenames are generated here; callers cannot select an existing stack or env file.
-        if (Test-Path -LiteralPath $fixtureOverride) { & docker @composeArguments down --volumes --remove-orphans }
+        if (Test-Path -LiteralPath $fixtureOverride) { Invoke-FixtureCompose -Arguments @('down', '--volumes', '--remove-orphans') }
         foreach ($fixtureFile in @($fixtureEnvironment, $fixtureOverride)) {
             if (Test-Path -LiteralPath $fixtureFile) { Remove-Item -LiteralPath $fixtureFile -Force }
         }

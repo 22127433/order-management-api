@@ -9,7 +9,7 @@ This repository extends the original API rather than replacing it. The [API-only
 | Area | Implementation |
 | --- | --- |
 | Backend | Java 21, Spring Boot 3.5.16, Spring MVC, Jakarta Validation |
-| Persistence | PostgreSQL 17, JPA/Hibernate, Spring JDBC projections, Flyway V1–V17 |
+| Persistence | PostgreSQL 17, JPA/Hibernate, Spring JDBC projections, Flyway V1–V18 |
 | Security | Spring Security, Nimbus JWT access tokens, BCrypt, hashed opaque refresh tokens |
 | Frontend | React, TypeScript, Vite, React Router, TanStack Query, react-i18next, CSS |
 | Tests | JUnit 5, Mockito, MockMvc, PostgreSQL Testcontainers; Vitest, Testing Library, Playwright |
@@ -30,7 +30,7 @@ flowchart LR
     Service --> Images[(Persistent image volume)]
 ```
 
-Backend packages are organized by feature under `src/main/java/com/example/ordermanagement/`. Frontend code is under `frontend/src/`. Constructor injection and DTO responses are used throughout; `open-in-view=false`. There is one backend deployment and one database, with a separately built static UI.
+Backend packages are organized by feature under `src/main/java/com/example/ordermanagement/`. Frontend routes/layouts live in `frontend/src/App.tsx`, with focused page components under `pages/`, `pages/customer/` and `pages/admin/`; `main.tsx` only starts providers. Constructor injection and DTO responses are used throughout; `open-in-view=false`. There is one backend deployment and one database, with a separately built static UI. See [repository organization decisions](REPOSITORY_REVIEW.md).
 
 ## Main features
 
@@ -86,7 +86,7 @@ erDiagram
     APP_USERS ||--o{ INVENTORY_IDEMPOTENCY : scopes
 ```
 
-V14 migrates every old Product to one default SKU and links historical items/movements. SKU stock is the single source of truth. Historical monetary values and idempotency receipts are preserved without inferring currency. ADMIN must confirm old catalog prices as whole-number VND before selling through the new storefront. V15 adds images, V16 checkout/customer/COD data, V17 refresh tokens. V1–V13 remain unchanged.
+V14 migrates every old Product to one default SKU and links historical items/movements. SKU stock is the single source of truth. Historical monetary values and idempotency receipts are preserved without inferring currency. ADMIN must confirm old catalog prices as whole-number VND before selling through the new storefront. V15 adds images, V16 checkout/customer/COD data, V17 refresh tokens; V18 removes an unused standalone variant-price index. V1–V13 remain unchanged.
 
 ## Business rules and engineering trade-offs
 

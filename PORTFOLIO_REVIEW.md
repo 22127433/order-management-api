@@ -1,5 +1,7 @@
 # Portfolio & Interview Readiness Review
 
+> Historical API-only review. For the current SKU/storefront schema, browser sessions and verified results, read [README.md](README.md) and [WEBSITE_IMPLEMENTATION.md](WEBSITE_IMPLEMENTATION.md).
+
 Ngày review: **29/11/2026**. Phạm vi: 84 main Java files, 44 test/support Java files (40 test classes đã chạy), entity/DTO/controller/service/repository, migrations V1–V11, OpenAPI, Docker/Compose, profiles, scripts, README và GitHub Actions. Đây là review implementation và các phép thử được ghi dưới đây; chưa thực hiện pentest, dependency vulnerability scan hoặc benchmark tải thực tế.
 
 ## Kết luận

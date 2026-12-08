@@ -1,14 +1,14 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../api'
 import '../i18n'
 import i18n from '../i18n'
-import { ProductCard, money, addMoney, multiplyMoney, localDateTime } from '../ui'
-import { ProductDetail } from '../pages/Store'
-import { AuthPage } from '../pages/Customer'
-import { api } from '../api'
+import { AuthPage } from '../pages/AuthPage'
+import { ProductDetailPage } from '../pages/ProductDetailPage'
+import { ProductCard, addMoney, localDateTime, money, multiplyMoney } from '../ui'
 
 const login = vi.fn()
 vi.mock('../auth', () => ({
@@ -94,7 +94,7 @@ describe('storefront', () => {
       .mockResolvedValue({})
     wrap(
       <Routes>
-        <Route path="/products/:id" element={<ProductDetail />} />
+        <Route path="/products/:id" element={<ProductDetailPage />} />
       </Routes>,
       '/products/1',
     )

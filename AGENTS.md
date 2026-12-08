@@ -4,7 +4,7 @@
 
 This repository contains a Java 21/Spring Boot monolith and a React/TypeScript storefront. Backend feature packages live under `src/main/java/com/example/ordermanagement/`; tests mirror them under `src/test/java/`, including `web`, `integration`, and shared `support` fixtures. Configuration and versioned Flyway SQL live in `src/main/resources/`.
 
-Frontend pages, API/auth clients, localization, and shared components live in `frontend/src/`; browser tests are in `frontend/e2e/`. `scripts/` contains local/demo/verification tools; `deploy/` contains PostgreSQL and HTTPS examples. Read README and WEBSITE_IMPLEMENTATION before making contract changes.
+Frontend routes/layouts live in `frontend/src/App.tsx`; `main.tsx` starts providers. Use focused pages under `pages/`, `pages/customer/`, and `pages/admin/`. API/auth clients, localization, and shared components remain in `frontend/src/`; browser tests are in `frontend/e2e/`. `scripts/` contains local/demo/verification tools; `deploy/` contains PostgreSQL and HTTPS examples. Read README and WEBSITE_IMPLEMENTATION before making contract changes.
 
 ## Build, Test, and Development Commands
 
