@@ -64,7 +64,7 @@ Browser không tự đính Bearer token nhưng tự gửi cookie. Khi thêm refr
 
 ## 16. Rotation đồng thời có rủi ro gì?
 
-Refresh/logout cùng family lấy PostgreSQL transaction advisory lock trước row locks để giữ thứ tự. Hai tab vẫn có thể gây reuse và cần đăng nhập lại; single-flight frontend chỉ phối hợp trong một tab. Không hứa trải nghiệm đa tab liền mạch. [BrowserSessionService](src/main/java/com/example/ordermanagement/auth/BrowserSessionService.java).
+Refresh/logout cùng family lấy PostgreSQL transaction advisory lock trước row locks để giữ thứ tự. Frontend dùng Web Locks cùng tên trên một origin để tuần tự hóa refresh/login/logout giữa các tab; single-flight vẫn gộp request trong từng tab. Tab sau chỉ gửi request khi tab trước xử lý xong response/cookie, nên không cùng gửi refresh token cũ. Không broadcast token hoặc lưu credentials vào storage; mỗi tab có JWT riêng trong memory. Cách này có thể tạo hai lượt rotation tuần tự, không tuyên bố chỉ có một request cho mọi tab. Cần trình duyệt hỗ trợ và HTTPS/localhost; không có lock thì từ chối thao tác cookie-auth thay vì chạy không an toàn. Mất response sau commit hoặc client không tuân thủ lock vẫn có thể phải đăng nhập lại. [BrowserSessionService](src/main/java/com/example/ordermanagement/auth/BrowserSessionService.java), [session lock](frontend/src/sessionLock.ts), [API client](frontend/src/api.ts), [two-tab browser test](frontend/e2e/session.spec.ts).
 
 ## 17. Ẩn nút ADMIN đã đủ chưa?
 

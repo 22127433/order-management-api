@@ -69,7 +69,7 @@ Checkout obtains its user-scoped unique receipt claim before Cart. It verifies t
 - Filesystem and DB are separate resources. Rollback/after-commit cleanup and delayed orphan removal reduce leftovers; operators must back up/restore matching DB and image archives.
 - Categories/options are intentionally basic; option structure changes require deactivating confirmed SKUs first. There is no variant deletion that destroys inventory/order history.
 - Cancelling after manual restocks have filled the integer stock capacity can return 409; no stock is truncated. Reconciliation is diagnostic and never fabricates missing historical movements.
-- Refresh reuse revokes its family; simultaneous tabs can require sign-in again. Logout does not instantly revoke an unexpired access JWT. Password reset/email verification are not implemented.
+- Refresh reuse revokes its family. Supported same-origin tabs now serialize cookie-auth operations with Web Locks; ambiguous network failures and uncoordinated callers can still require sign-in again. Logout does not instantly revoke an unexpired access JWT. Password reset/email verification are not implemented.
 - Known Spring advisory matches remain documented in SECURITY_REVIEW. Internet-facing production deployment, real certificate renewal/firewall behavior and production capacity have not been verified or claimed.
 
 ### Phase commits
@@ -152,3 +152,19 @@ Actual local verification: Maven Wrapper `clean verify -Pintegration` completed 
 An initial full run passed its assertions/build but reported a fork-JVM shutdown warning. Its thread dump showed cached Spring test contexts keeping Hikari pools alive after their class-owned PostgreSQL containers stopped. The shared integration base now closes its context after each class. The full rerun above completed with all 20 Spring pools closed and no fork shutdown warning or ERROR-level log lines. This changes test resource lifecycle only; application transaction/locking rules remain unchanged.
 
 No additional local Docker website rebuild or browser walkthrough was performed for this SQL-only correction. Remote GitHub Actions results must be checked on the exact pushed commit independently of these local Maven results.
+
+## Cross-tab browser session coordination — 2026-12-08
+
+Frontend refresh, browser login and logout now share an exclusive same-origin Web Lock. Acquisition happens before CSRF initialization and cookie-auth fetches. A waiting tab therefore uses the browser's newly rotated HttpOnly cookie after the prior operation finishes. The existing in-tab refresh promise still coalesces callers. Cross-tab refreshes are serialized rather than collapsed into one response: each tab receives its own in-memory JWT. No token BroadcastChannel or persistent credential storage was introduced; backend token-family locks, strict reuse revocation, CSRF and expiry rules are unchanged.
+
+The lock wait is bounded at 30 seconds; individual cookie-auth HTTP requests have 15-second timeouts. Web Locks require a supported browser in HTTPS/localhost. Missing support or a failed lock does not fall back to an unsafe refresh. Closing a tab releases its browser-owned lock. Ambiguous network failures after server-side rotation and callers that bypass this frontend can still require sign-in again; this is not a general exactly-once refresh protocol or immediate JWT revocation.
+
+Actual local checks:
+
+- All **16 Vitest cases** passed, including 9 new cases for in-tab coalescing, separate tab-module serialization/latest-cookie use, failed-operation recovery, protected-request retry, rejected refresh, unsupported browsers, lock timeout, login/logout coordination and failed CSRF initialization.
+- ESLint, TypeScript/Vite production build and Prettier passed, including a follow-up after adding the signed-JWT positive control.
+- Docker built the API successfully with **569 unit/MVC/security executions**, zero failures/errors/skips. The frontend image reran all 16 Vitest cases and its format/lint/build checks successfully.
+- **All 3 Playwright tests passed (30.5 seconds)** against isolated real PostgreSQL/API/Nginx. The new case signs JWT fixtures only in the Node test process using the generated isolated stack key; a valid-time positive control returns 200 and the expired fixture returns real API 401. Two browser tabs then send expired JWT requests together, both recover via 200 refreshes with maximum concurrency one and distinct successive cookies, and both restore sessions after simultaneous reload. Existing checkout/retry, fulfillment/COD, ownership and mobile/language workflows also passed.
+- Container recreation preserved catalog rows/images and login with bootstrap disabled; explicit demo seeding passed. Native Chrome DevTools MCP separately registered a generated test account, opened a second tab in the same isolated context, reloaded both, and observed refresh 200, signed-in UI, no alert and no credential-like storage keys in either tab. It supplements the deterministic expired-JWT Playwright case rather than claiming that DOM inspection proves backend locking.
+
+No backend source, schema or migration changed in this fix. The preceding full 922-execution backend result remains recorded above; it was not rerun locally solely for TypeScript changes. Full remote verification must be read from this fix's pushed GitHub Actions run.

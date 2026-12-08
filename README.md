@@ -107,6 +107,10 @@ Prices use BigDecimal. New VND SKU prices are whole numbers. Stock uses checked 
 
 Profile/address/cart ownership always comes from the authenticated principal. Foreign orders/addresses return 404. UI route guards are convenience only; Spring Security and service checks enforce access. Public registration cannot grant ADMIN. Refresh cookies are HttpOnly/SameSite=Strict, Secure in production. Unsafe cookie authentication endpoints require the XSRF cookie/header pair and reject cross-origin requests. Logout revokes refresh tokens; existing access JWTs can remain valid until expiry.
 
+Browser login, refresh and logout share an exclusive, same-origin [Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API). A waiting tab sends its refresh only after the preceding operation completes, using the newly rotated HttpOnly cookie. Calls within one tab are coalesced; different tabs rotate sequentially and keep separate access JWTs in memory. Tokens are not broadcast or stored in localStorage/sessionStorage. Lock acquisition waits at most 30 seconds; each cookie-auth HTTP request has a 15-second timeout. Closing a tab releases its browser-owned lock.
+
+Browser sign-in requires Web Locks support in a secure context (HTTPS, or localhost for development). Unsupported clients fail closed rather than refresh without coordination. This coordinates cooperating tabs on the same origin, not arbitrary API callers or old frontend versions. A lost response after server-side rotation can still require sign-in again; strict token-reuse revocation remains enabled.
+
 Images are decoded, dimension-limited and re-encoded as PNG; filenames/content types supplied by clients are not trusted. Filesystem and PostgreSQL are not one atomic resource: rollback hooks delete new files, after-commit hooks remove deleted images, and delayed orphan cleanup handles leftovers.
 
 ## API overview
@@ -200,7 +204,7 @@ An isolated browser check builds its own stack and removes only its generated pr
 .\scripts\check-website.ps1
 ```
 
-It generates ephemeral credentials without printing them and uses Playwright for customer checkout/retry, ADMIN fulfillment/COD, authorization and mobile/language checks. Browser traces are disabled to avoid recording tokens/password requests. See [WEBSITE_IMPLEMENTATION.md](WEBSITE_IMPLEMENTATION.md) for actual results and limitations.
+It generates ephemeral credentials without printing them and uses Playwright for customer checkout/retry, ADMIN fulfillment/COD, authorization, mobile/language and two-tab session recovery. The multi-tab case signs expired JWT fixtures in the Node test process with the isolated stack's generated key, verifies real API 401 responses and sequential successful refreshes, then reloads both tabs together. Never run it with production credentials/keys. Browser traces are disabled to avoid recording tokens/password requests. See [WEBSITE_IMPLEMENTATION.md](WEBSITE_IMPLEMENTATION.md) for actual results and limitations.
 
 ## Deployment, operations and limits
 
@@ -211,7 +215,7 @@ It generates ephemeral credentials without printing them and uses Playwright for
 - A cancellation can return 409 if intervening manual restocks have filled a SKU to its integer storage limit; stock is never silently truncated. An operator must create capacity before retrying cancellation.
 - Existing report order counts include legacy orders, while monetary aggregates exclude unknown currencies; interpret their average/count denominators accordingly. Website reports use only VND orders.
 - Inventory reconciliation detects certain gaps/balance mismatches, not malicious database-owner tampering. Historical journals are not fabricated/backfilled.
-- Refresh reuse deliberately revokes its family; competing browser tabs may require sign-in again. There is no immediate access-token revocation.
+- Refresh reuse deliberately revokes its family. Web Locks coordinate supported same-origin tabs, but lost responses, uncoordinated callers or unsupported browsers can still require sign-in again. There is no immediate access-token revocation.
 - No production workload, benchmark, user count, public deployment or universal exactly-once claim is made.
 
 Website implementation questions: [WEBSITE_INTERVIEW_PREP.md](WEBSITE_INTERVIEW_PREP.md). Historical API interview material: [INTERVIEW_PREP.md](INTERVIEW_PREP.md), [INTERVIEW_QA.md](INTERVIEW_QA.md). Optional direct browser debugging: [BROWSER_DEBUGGING.md](BROWSER_DEBUGGING.md). Contributor rules: [AGENTS.md](AGENTS.md). Historical verification documents retain their original dates and apply to their corresponding releases.

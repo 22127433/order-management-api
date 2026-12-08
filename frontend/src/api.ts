@@ -1,4 +1,5 @@
 import type { Token } from './types'
+import { withSessionLock } from './sessionLock'
 
 let accessToken: string | null = null
 let refreshPromise: Promise<Token | null> | null = null
@@ -20,34 +21,59 @@ export function setToken(value: string | null) {
   accessToken = value
 }
 export async function csrfToken() {
-  await fetch('/api/auth/csrf', { credentials: 'same-origin' })
+  const response = await fetch('/api/auth/csrf', {
+    credentials: 'same-origin',
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!response.ok)
+    throw new ApiFailure(response.status, { message: 'Cannot initialize browser session' })
 }
 export async function refresh(): Promise<Token | null> {
   if (!refreshPromise)
-    refreshPromise = (async () => {
-      try {
-        await csrfToken()
-        const response = await fetch('/api/auth/refresh', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'X-XSRF-TOKEN': decodeURIComponent(csrf() ?? '') },
-        })
-        if (!response.ok) {
-          accessToken = null
-          return null
-        }
-        const token: Token = await response.json()
-        accessToken = token.accessToken
-        window.dispatchEvent(new CustomEvent('auth-refreshed', { detail: token.user }))
-        return token
-      } catch {
+    refreshPromise = withSessionLock(async () => {
+      // Acquire before CSRF/fetch: the cookie is read by the browser only after the previous rotation ends.
+      await csrfToken()
+      const response = await fetch('/api/auth/refresh', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-XSRF-TOKEN': decodeURIComponent(csrf() ?? '') },
+        signal: AbortSignal.timeout(15_000),
+      })
+      if (!response.ok) {
         accessToken = null
         return null
-      } finally {
-        refreshPromise = null
       }
-    })()
+      const token: Token = await response.json()
+      accessToken = token.accessToken
+      window.dispatchEvent(new CustomEvent('auth-refreshed', { detail: token.user }))
+      return token
+    })
+      .catch(() => {
+        accessToken = null
+        return null
+      })
+      .finally(() => {
+        refreshPromise = null
+      })
   return refreshPromise
+}
+export function browserLogin(email: string, password: string): Promise<Token> {
+  return withSessionLock(async () => {
+    await csrfToken()
+    const token = await api<Token>('/api/auth/web/login', {
+      ...json('POST', { email, password }),
+      signal: AbortSignal.timeout(15_000),
+    })
+    setToken(token.accessToken)
+    return token
+  })
+}
+export function browserLogout(): Promise<void> {
+  return withSessionLock(async () => {
+    await csrfToken()
+    await api('/api/auth/logout', { ...json('POST'), signal: AbortSignal.timeout(15_000) })
+    setToken(null)
+  })
 }
 export async function api<T>(
   path: string,

@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useState, useRef, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { api, csrfToken, json, refresh, setToken } from './api'
-import type { Token, User } from './types'
+import { browserLogin, browserLogout, refresh } from './api'
+import type { User } from './types'
 
 interface Auth {
   user: User | null
@@ -46,17 +46,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [queries])
   async function login(email: string, password: string) {
-    await csrfToken()
-    const token = await api<Token>('/api/auth/web/login', json('POST', { email, password }))
+    const token = await browserLogin(email, password)
     queries.clear()
-    setToken(token.accessToken)
     userRef.current = token.user
     setUser(token.user)
   }
   async function logout() {
-    await csrfToken()
-    await api('/api/auth/logout', json('POST'))
-    setToken(null)
+    await browserLogout()
     userRef.current = null
     setUser(null)
     queries.clear()
