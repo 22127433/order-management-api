@@ -4,6 +4,8 @@ A personal portfolio project for Fresher Java Backend / Software Developer roles
 
 This repository extends the original API rather than replacing it. The [API-only release](https://github.com/22127433/order-management-api/releases/tag/portfolio-2026-12-06) is historical; its 871-test result is **not** the verification result for this expansion. Current evidence and remaining checks are recorded in [WEBSITE_IMPLEMENTATION.md](WEBSITE_IMPLEMENTATION.md).
 
+**Deployment status: portfolio/local demo; not production-ready.** Dependency remediation and a new security/deployment review are required before public exposure. [SECURITY_REVIEW.md](SECURITY_REVIEW.md) distinguishes scanner snapshots, additional vendor advisories, source applicability and the untested Boot upgrade plan.
+
 ## Tech stack
 
 | Area | Implementation |
@@ -210,7 +212,7 @@ It generates ephemeral credentials without printing them and uses Playwright for
 
 - See [DEPLOYMENT.md](DEPLOYMENT.md) for Linux deployment, HTTPS, secret handling, database backup and rollback. Back up the image volume as well as PostgreSQL. SKU migration requires a backup/maintenance window; rolling back the old image alone cannot reverse the schema.
 - Health/liveness/readiness are sanitized; metrics require ADMIN. Nginx does not expose Actuator or Swagger. Correlation IDs support log lookup; request bodies, passwords and JWTs are not logged.
-- [SECURITY_REVIEW.md](SECURITY_REVIEW.md) records three remaining Spring Framework advisory matches from the prior dependency review. This is not a zero-CVE claim or approval for internet-facing deployment.
+- [SECURITY_REVIEW.md](SECURITY_REVIEW.md) records the 8 December Maven/npm snapshots and additional official Spring Framework/Security advisories. The scanner's three matches are not the complete advisory inventory; no matching usage found in source is not proof of safety. Public deployment remains blocked pending remediation/review.
 - No online payments/refunds, courier tracking, guest cart, wishlist/reviews/coupons, email verification/password reset, object storage, multi-instance file sharing or SSR/SEO optimization.
 - A cancellation can return 409 if intervening manual restocks have filled a SKU to its integer storage limit; stock is never silently truncated. An operator must create capacity before retrying cancellation.
 - Existing report order counts include legacy orders, while monetary aggregates exclude unknown currencies; interpret their average/count denominators accordingly. Website reports use only VND orders.

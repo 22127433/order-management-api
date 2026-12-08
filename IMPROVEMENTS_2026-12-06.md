@@ -12,7 +12,7 @@ Giữ một Spring Boot monolith và một PostgreSQL database, không đổi or
 | Metadata concurrency | [V13](src/main/resources/db/migration/V13__product_metadata_revision.sql) khởi tạo revision 0 cho dữ liệu cũ. [ProductService.update](src/main/java/com/example/ordermanagement/product/ProductService.java) so token sau product lock; stock không tăng revision. [ProductMetadataRevisionIT](src/test/java/com/example/ordermanagement/integration/ProductMetadataRevisionIT.java) kiểm tra cạnh tranh, Order race, giá snapshot và rollback. |
 | Đối soát chỉ đọc | [StockReconciliationRepository](src/main/java/com/example/ordermanagement/inventory/StockReconciliationRepository.java) dùng window functions/aggregate trong một SQL snapshot. [Integration test](src/test/java/com/example/ordermanagement/integration/StockReconciliationIT.java) kiểm tra legacy, gap, mismatch, commit/rollback đồng thời và EXPLAIN trên 10.001 movement. Không tự sửa hoặc backfill. |
 | Demo và trình bày | [demo.ps1](scripts/demo.ps1) xác minh các flow cũ cùng inventory retry, guarded metadata edit và reconciliation. [check-demo.ps1](scripts/check-demo.ps1) tạo stack/credentials riêng, chạy trên DB mới rồi DB có dữ liệu, tắt bootstrap và kiểm tra Swagger. [DEMO_GUIDE.md](DEMO_GUIDE.md) có kịch bản quay; chưa tạo/publish video. |
-| Bảo trì dependencies | Cập nhật các bản tương thích sau OSV review. [SECURITY_REVIEW.md](SECURITY_REVIEW.md) ghi rõ 3 advisory Spring còn lại, điều kiện áp dụng và giới hạn hỗ trợ. Không tuyên bố scan sạch hoặc tự nâng major framework. |
+| Bảo trì dependencies | Cập nhật các bản tương thích sau OSV review ngày 6/12. Ba match của scanner là snapshot lịch sử; [SECURITY_REVIEW.md](SECURITY_REVIEW.md) đã bổ sung advisory chính thức, điều kiện áp dụng và kế hoạch nâng dependency. Không coi con số ba là kiểm toán đầy đủ. |
 
 ## Transaction và concurrency
 
@@ -45,7 +45,7 @@ Các lỗi trong quá trình kiểm chứng đã được sửa: thiếu import 
 
 ## Giới hạn và điểm nên nói rõ khi phỏng vấn
 
-- Ba advisory Spring vẫn tồn tại ở dependency version; không thấy flow ứng dụng tương ứng nhưng chưa chứng minh mọi đường chạy đều không reachable. Việc nâng framework được tách thành nhiệm vụ compatibility sau.
+- Lần quét ngày 6/12 còn ba match Spring; đó không phải toàn bộ advisory. Đánh giá chính thức cập nhật và kế hoạch nâng framework nằm trong [SECURITY_REVIEW.md](SECURITY_REVIEW.md); chưa chứng minh mọi đường chạy đều không reachable và chưa cho phép public deploy.
 - Guarded metadata là opt-in; client không gửi token vẫn có thể ghi đè metadata cũ. Receipt giữ vô hạn; retry trả snapshot ban đầu.
 - Throttle chỉ có ở Nginx theo IP; API loopback trực tiếp không có rate limiter riêng. Chưa có revoke/refresh/password reset.
 - Chưa deploy public, benchmark tải, image/OS vulnerability scan hoặc chứng minh zero downtime. Coverage không thay thế kiểm thử nghiệp vụ/concurrency.

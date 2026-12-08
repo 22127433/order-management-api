@@ -121,7 +121,7 @@ The same final-check chain successfully ran fresh/populated legacy HTTP demos an
 
 No Java, POM or migration changed after the full 903-execution Maven run recorded above. Its backend result therefore applies to this source; it was not rerun merely for page-file moves. Documentation local links and scoped tracked-file checks found no missing linked files, versioned env/build/cache/IDE output, private-key blocks or GitHub/AWS token signatures. This limited scan does not certify absence of every possible secret.
 
-Remote GitHub Actions status must be read from the corresponding pushed commit; local success does not imply that a remote workflow has already completed. The three documented Spring advisory matches remain a public-deployment gate. No public hosting, real TLS deployment or production benchmark was performed.
+Remote GitHub Actions status must be read from the corresponding pushed commit; local success does not imply that a remote workflow has already completed. At that review, three scanner matches were documented; the later SECURITY_REVIEW follow-up identifies additional vendor records and retains the public-deployment gate. No public hosting, real TLS deployment or production benchmark was performed.
 
 ## CUSTOMER checkout authorization hardening — 2026-12-08
 
@@ -168,3 +168,11 @@ Actual local checks:
 - Container recreation preserved catalog rows/images and login with bootstrap disabled; explicit demo seeding passed. Native Chrome DevTools MCP separately registered a generated test account, opened a second tab in the same isolated context, reloaded both, and observed refresh 200, signed-in UI, no alert and no credential-like storage keys in either tab. It supplements the deterministic expired-JWT Playwright case rather than claiming that DOM inspection proves backend locking.
 
 No backend source, schema or migration changed in this fix. The preceding full 922-execution backend result remains recorded above; it was not rerun locally solely for TypeScript changes. Full remote verification must be read from this fix's pushed GitHub Actions run.
+
+## Dependency advisory follow-up — 2026-12-08
+
+The limited security review now distinguishes scanner matches from official vendor advisories and source applicability. Maven dependency resolution confirmed Boot 3.5.16 / Framework 6.2.19 / Security 6.5.11. A fresh OSV query of 147 resolved Maven package/version pairs still returned the same three historical findings and intentionally exited 1. Manual vendor checks identified additional November advisories not returned by that batch result; those three matches are not a complete inventory. npm audit returned zero findings in its current registry snapshot, not a browser-security certification.
+
+SECURITY_REVIEW records the DataBinder/SpEL prerequisites, selected adjacent Framework/Security advisories, source evidence and limits, public Central/BOM availability and a separate untested Boot 4 migration plan. README/runbook explicitly retain the public-deployment gate; older documents qualify the historical scanner count. Frontend npm was added to the existing weekly Dependabot configuration. Runtime code, POM/dependency versions and migrations were not changed.
+
+Actual checks for this documentation/configuration update: Maven dependency:tree completed BUILD SUCCESS; this was dependency resolution, not a fresh compile/test run. OSV exited nonzero with known findings. No CVE exploit tests, container/JDK/OS scan, pentest, upgraded dependency build or public deployment was performed. Prior business/browser test results remain dated evidence, not proof of non-exploitability; remote CI status must be read from this update's exact commit.

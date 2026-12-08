@@ -4,6 +4,8 @@
 
 This is a **single-server deployment baseline**, not a claim of high availability or security certification. No cloud account, paid resource, registry publication or public deployment is created by this repository. Use a Linux server you control, with Docker Engine + Compose v2, Git, curl, OpenSSL, Python 3 (secret initialization below) and a maintained Nginx installation. Allow capacity for the API's 1 GiB limit, PostgreSQL's 512 MiB limit, OS/proxy and image builds; measure actual workload before sizing. [Docker's Ubuntu installation guide](https://docs.docker.com/engine/install/ubuntu/) includes supported installation/firewall guidance. Only SSH and HTTPS/HTTP should be reachable from outside; database port 5432 and backend port 8080 are not public services.
 
+**Current gate: do not expose this checkout publicly.** The [dependency security review](SECURITY_REVIEW.md) identifies additional vendor advisories beyond the three OSV matches, an unsupported OSS Boot 3.5 baseline, and a separate Boot 4 migration plan that has not been implemented or tested. Container/JDK/OS vulnerability scanning and external deployment security verification remain outstanding. The commands below are a reproducible deployment exercise, not production-readiness approval.
+
 ```mermaid
 flowchart LR
     Client -->|HTTPS :443| Nginx[Host Nginx]

@@ -24,5 +24,5 @@ See [README](README.md), [demo guide](DEMO_GUIDE.md), [verification report](IMPR
 - Flyway V12/V13 are additive; V1–V11 were not edited. Test upgrades cover V1–V12 baselines.
 - Unkeyed inventory mutations remain repeatable; replay returns the original snapshot. Retained keys have no cleanup/lease takeover.
 - Metadata conflict protection requires expectedMetadataRevision; legacy clients may omit it.
-- **Three Spring Framework advisory matches remain.** No corresponding view/SSE/HTML-error usage was found; the affected version/support limitation is recorded, not suppressed or declared fixed. Plan a supported framework upgrade before internet-facing deployment.
+- **The 6 December scanner snapshot reported three Spring Framework matches.** This was not an exhaustive advisory inventory. The current [security review](SECURITY_REVIEW.md) includes additional vendor records, source applicability and an untested upgrade plan; public deployment remains blocked.
 - No payment processing, production benchmark, exhaustive concurrency proof, account-based rate limiter or image/OS vulnerability audit is included.
