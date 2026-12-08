@@ -64,7 +64,7 @@ Checkout obtains its user-scoped unique receipt claim before Cart. It verifies t
 ### Compatibility and deliberate limits
 
 - Existing Product stock and metadata/price operations require a single SKU; multi-SKU catalog/inventory operations select a variant. Public `/api/products` remains the old contract; the new website uses VND-confirmed `/api/catalog/products`.
-- Direct low-level order creation remains available for API compatibility and does not supply a website address/COD record or infer historical currency. Storefront checkout creates VND orders with explicit item value, shipping and payable amount.
+- Direct low-level order creation remains available to ADMIN only for administrative/API compatibility orders, without shipping/COD records or inferred currency. CUSTOMER must use storefront checkout, which creates VND orders with explicit item value, shipping and payable amount. The former CUSTOMER bypass was closed after the original website release; earlier dated verification describes its corresponding source snapshot.
 - New monetary totals/line values are decimal strings for browser precision. The old nested OrderResponse retains numeric money. No old order amount or successful legacy receipt is converted.
 - Filesystem and DB are separate resources. Rollback/after-commit cleanup and delayed orphan removal reduce leftovers; operators must back up/restore matching DB and image archives.
 - Categories/options are intentionally basic; option structure changes require deactivating confirmed SKUs first. There is no variant deletion that destroys inventory/order history.
@@ -122,3 +122,21 @@ The same final-check chain successfully ran fresh/populated legacy HTTP demos an
 No Java, POM or migration changed after the full 903-execution Maven run recorded above. Its backend result therefore applies to this source; it was not rerun merely for page-file moves. Documentation local links and scoped tracked-file checks found no missing linked files, versioned env/build/cache/IDE output, private-key blocks or GitHub/AWS token signatures. This limited scan does not certify absence of every possible secret.
 
 Remote GitHub Actions status must be read from the corresponding pushed commit; local success does not imply that a remote workflow has already completed. The three documented Spring advisory matches remain a public-deployment gate. No public hosting, real TLS deployment or production benchmark was performed.
+
+## CUSTOMER checkout authorization hardening — 2026-12-08
+
+Review confirmed that CUSTOMER could previously call `POST /api/orders` directly and bypass checkout address/cart/shipping/COD requirements. That endpoint is now ADMIN only at both the HTTP matcher and `OrderController.create` method. CUSTOMER calls return 403 with or without Idempotency-Key, before order/stock/history/receipt writes. Anonymous callers remain 401. ADMIN can still create administrative compatibility orders and replay their keys; these orders are owned by the ADMIN and explicitly have no shipping/COD records or inferred currency.
+
+CUSTOMER purchases go through `POST /api/checkout`. Its shared transactional `OrderService.create` writer remains usable by checkout; no lifecycle, stock locking, transaction boundary or migration changed. Existing CUSTOMER orders retain their ownership-based read/cancellation behavior. OpenAPI, README, HTTP examples, the Vietnamese interview guide and legacy demo now explain this distinction. The legacy demo uses ADMIN orders and tests CUSTOMER denial; the website demo exercises customer checkout.
+
+New MVC tests cover keyed/unkeyed CUSTOMER denial, no creation-service interactions and the controller's method-security guard. Real-JWT PostgreSQL tests assert 403 with unchanged stock, initial movement count and zero new order/items/history/receipt/shipping/COD rows. Ownership/history fixtures now create new CUSTOMER orders through real HTTP checkout with owned addresses and COD, while a separate legacy fixture verifies old orders remain accessible. Administrative idempotency tests preserve per-user scope, concurrency and retry checks.
+
+Actual local verification:
+
+- Maven Wrapper `clean verify -Pintegration` completed BUILD SUCCESS at 14:45:46 +07:00: **569 unit/MVC/security + 339 PostgreSQL integration = 908 executions**, zero failures/errors/skips. JaCoCo **97.43% line / 81.79% branch** passed the unchanged 90%/80% gate.
+- A focused SecurityControllerTest/ApiDocumentationIT follow-up passed after updating the OpenAPI permission matrix. Coverage was explicitly skipped for this focused rerun; coverage evidence is the full gated run above.
+- Frontend Prettier and ESLint passed. The rebuilt API image reran all 569 unit/MVC/security cases successfully.
+- Fresh/populated legacy HTTP demos passed, including CUSTOMER 403 checks, ADMIN creation/replay, persistence with bootstrap disabled and local Swagger.
+- Both Playwright workflows passed against the rebuilt API, including keyed/unkeyed CUSTOMER bypass attempts followed by successful address/cart/COD checkout, durable retry, cancellation, fulfillment/collection and mobile/language behavior. Container recreation, image/account persistence and explicit demo seeding passed; only generated test resources were removed.
+
+Remote GitHub Actions results apply to the exact pushed commit/run, independently of these local results. Scoped tracked-file checks found no forbidden env/build/cache/IDE artifacts or private-key/GitHub/AWS token signatures; this is not a comprehensive secret or vulnerability audit.

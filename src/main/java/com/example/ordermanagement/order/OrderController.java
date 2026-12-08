@@ -17,6 +17,7 @@ import java.time.Instant;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -48,7 +49,10 @@ public class OrderController {
     }
 
     @PostMapping
-    @Operation(summary = "Create an order", description = "CUSTOMER or ADMIN. Owner comes from the authenticated principal; client userId is rejected. "
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Create an administrative order", description = "ADMIN only. CUSTOMER must use POST /api/checkout with an owned address, cart revision and Idempotency-Key. "
+            + "This compatibility API creates an administrative order without shipping/COD records or assigning a currency. "
+            + "Owner comes from the authenticated ADMIN principal; client userId is rejected. "
             + "Accepts 1–100 distinct products, each with quantity 1–1000000. "
             + "Locks products by ascending ID, rejects inactive products with 409, calculates BigDecimal price snapshots, and deducts stock with inventory movements "
             + "in one transaction. CREATED orders are automatically cancelled after a configurable TTL (30 minutes by default) by a scheduler, "
@@ -133,7 +137,7 @@ public class OrderController {
     }
 
     @PostMapping("/{id}/confirm")
-    @Operation(summary = "Confirm an order", description = "Owner CUSTOMER or ADMIN. Only CREATED → CONFIRMED. Locks the order; does not deduct stock again. "
+    @Operation(summary = "Confirm an order", description = "ADMIN only. Only CREATED → CONFIRMED. Locks the order; does not deduct stock again. "
             + "Repeated or invalid transitions return 409. Optional JSON reason (nonblank, at most 500 characters); "
             + "omitting the body preserves existing behavior. Status and actor/reason history commit together.")
     @ApiResponse(responseCode = "200", description = "Confirmed order", useReturnTypeSchema = true)

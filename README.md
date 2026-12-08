@@ -121,14 +121,14 @@ Swagger is available in development at [http://localhost:8080/swagger-ui/index.h
 | Authenticated cart | GET /api/cart; POST /api/cart/items; PUT/DELETE /api/cart/items/{variantId} |
 | Checkout | POST /api/checkout, mandatory Idempotency-Key; 201 first creation, 200 stored replay |
 | Owner or ADMIN | GET /api/orders, /api/orders/{id}, /status-history, /fulfillment; POST /api/orders/{id}/cancel |
-| ADMIN orders | POST /api/orders/{id}/confirm, /ship, /deliver; POST /api/admin/orders/{id}/cod/collect |
+| ADMIN orders | POST /api/orders (administrative compatibility orders only), /api/orders/{id}/confirm, /ship, /deliver; POST /api/admin/orders/{id}/cod/collect |
 | ADMIN catalog | /api/admin/categories; /api/admin/catalog/products; per-product category, translations, options/values, variants, images |
 | ADMIN inventory | GET /api/admin/variants/{id}; POST .../restock, .../adjust-stock; GET .../stock-movements, .../stock-reconciliation |
 | ADMIN reporting | GET /api/admin/shop-reports/summary, /low-stock; existing /api/admin/reports/** |
 
 Catalog price filtering/sorting uses the minimum eligible SKU price; cards show the full eligible minimum/maximum range. Selecting a SKU determines its actual purchase price.
 
-Existing `/api/products` and `/api/admin/products` remain compatibility endpoints. Product-level stock mutation and legacy metadata/price PUT require a single SKU; use variant endpoints for multiple SKUs. Low-level `POST /api/orders` supports explicit variantId items (or the old productId for single-SKU compatibility) but does not perform a website checkout or assign unknown money a currency. The website uses `/api/checkout` exclusively. Product DELETE still refuses referenced inventory/order history; deactivate instead.
+Existing `/api/products` and `/api/admin/products` remain compatibility endpoints. Product-level stock mutation and legacy metadata/price PUT require a single SKU; use variant endpoints for multiple SKUs. Low-level `POST /api/orders` is **ADMIN only**: it supports explicit variantId items (or the old productId for single-SKU compatibility) and creates administrative orders owned by that ADMIN, without shipping/COD records or an inferred currency. CUSTOMER calls return 403, with or without an Idempotency-Key. All CUSTOMER purchases must use `/api/checkout`, which validates the owned address/cart and atomically records shipping, COD and stock changes. Existing orders remain readable according to ownership. Product DELETE still refuses referenced inventory/order history; deactivate instead.
 
 Example checkout (the address belongs to the current user):
 

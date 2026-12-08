@@ -154,6 +154,8 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
     void creationDocumentsOptionalKeyReplayHeadersAndDistinctRequestResponseItems() {
         JsonNode spec = specification();
         JsonNode create = spec.path("paths").path("/api/orders").path("post");
+        assertThat(create.path("description").asText()).contains("ADMIN only", "POST /api/checkout", "without shipping/COD");
+        assertThat(create.path("responses").has("403")).isTrue();
         for (String code : List.of("201", "200", "400", "404", "409", "500")) {
             assertThat(create.path("responses").has(code)).as(code).isTrue();
         }
@@ -319,7 +321,7 @@ class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProp
                 post /api/products/{id}/adjust-stock 200 AdjustStockRequest ProductResponse ADMIN false
                 get /api/products/{id}/stock-movements 200 - StockMovementResponse ADMIN true
                 get /api/products/{id}/stock-reconciliation 200 - StockReconciliationResponse ADMIN false
-                post /api/orders 201 CreateOrderRequest OrderResponse CUSTOMER false
+                post /api/orders 201 CreateOrderRequest OrderResponse ADMIN false
                 get /api/orders 200 - OrderSummaryResponse CUSTOMER true
                 get /api/orders/{id} 200 - OrderResponse CUSTOMER false
                 get /api/orders/{id}/status-history 200 - OrderStatusHistoryResponse CUSTOMER true

@@ -153,7 +153,7 @@ class AuthenticationAuthorizationIT extends JwtTestProperties {
     @Test
     void customerOwnsCreatedOrderAndOtherCustomerCannotReadIt() {
         long product = product(10);
-        var created = create(alice, product, 2, null);
+        var created = checkout(alice, product, 2);
         long order = created.getBody().path("id").asLong();
         assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(created.getBody().path("userId").asLong()).isEqualTo(aliceId);
@@ -166,7 +166,7 @@ class AuthenticationAuthorizationIT extends JwtTestProperties {
     @Test
     void requestCannotAssignAnotherOwner() {
         long product = product(10);
-        var response = call(HttpMethod.POST, "/api/orders", alice,
+        var response = call(HttpMethod.POST, "/api/orders", admin,
                 Map.of("items", List.of(Map.of("productId", product, "quantity", 1)), "userId", bobId));
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM customer_orders", Long.class)).isZero();
@@ -184,8 +184,8 @@ class AuthenticationAuthorizationIT extends JwtTestProperties {
     @Test
     void adminCanRestockAndAdvanceOrCancelCustomerOrdersWithoutChangingBusinessRules() {
         long product = product(10);
-        long one = create(alice, product, 2, null).getBody().path("id").asLong();
-        long two = create(bob, product, 1, null).getBody().path("id").asLong();
+        long one = checkout(alice, product, 2).getBody().path("id").asLong();
+        long two = checkout(bob, product, 1).getBody().path("id").asLong();
         assertThat(call(HttpMethod.POST, "/api/orders/" + one + "/cancel", admin, null).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(call(HttpMethod.POST, "/api/orders/" + one + "/cancel", admin, null).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         for (String action : List.of("confirm", "ship", "deliver")) {
@@ -200,7 +200,7 @@ class AuthenticationAuthorizationIT extends JwtTestProperties {
     @Test
     void serviceMethodAuthorizationCannotBeBypassedByCallingBeansDirectly() {
         long product = product(10);
-        long order = create(alice, product, 1, null).getBody().path("id").asLong();
+        long order = checkout(alice, product, 1).getBody().path("id").asLong();
         SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(decoder.decode(alice),
                 List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER"))));
         try {
@@ -212,18 +212,22 @@ class AuthenticationAuthorizationIT extends JwtTestProperties {
     }
 
     @Test
-    void sameIdempotencyKeyIsIsolatedPerUserAndStillReplaysWithoutExtraStockWrite() {
+    void administrativeOrderKeysAreIsolatedPerAdminAndReplayWithoutExtraStockWrite() {
         long product = product(10);
-        var first = create(alice, product, 2, "shared-client-key");
-        var retry = create(alice, product, 2, "shared-client-key");
-        var other = create(bob, product, 1, "shared-client-key");
+        long secondAdminId = jdbc.queryForObject("""
+                INSERT INTO app_users(email,password_hash,role,created_at) VALUES (?,?,'ADMIN',now()) RETURNING id
+                """, Long.class, "second-admin@example.com", TestSecurity.PASSWORD_HASH);
+        String secondAdmin = login("second-admin@example.com");
+        var first = create(admin, product, 2, "shared-client-key");
+        var retry = create(admin, product, 2, "shared-client-key");
+        var other = create(secondAdmin, product, 1, "shared-client-key");
         assertThat(first.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(retry.getBody()).isEqualTo(first.getBody());
         assertThat(other.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        assertThat(other.getBody().path("userId").asLong()).isEqualTo(bobId);
+        assertThat(other.getBody().path("userId").asLong()).isEqualTo(secondAdminId);
         assertThat(other.getBody().path("id")).isNotEqualTo(first.getBody().path("id"));
-        assertThat(create(alice, product, 3, "shared-client-key").getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(create(admin, product, 3, "shared-client-key").getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(stock(product)).isEqualTo(7);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM order_idempotency", Long.class)).isEqualTo(2);
     }
@@ -231,7 +235,7 @@ class AuthenticationAuthorizationIT extends JwtTestProperties {
     @Test
     void concurrentSameUserAndKeyProducesOneOrderWithOneReplay() throws Exception {
         long product = product(1);
-        var results = concurrent(() -> create(alice, product, 1, "concurrent"), () -> create(alice, product, 1, "concurrent"));
+        var results = concurrent(() -> create(admin, product, 1, "concurrent"), () -> create(admin, product, 1, "concurrent"));
         assertThat(results).extracting(r -> r.getStatusCode().value()).containsExactlyInAnyOrder(201, 200);
         assertThat(results.getFirst().getBody()).isEqualTo(results.getLast().getBody());
         assertThat(stock(product)).isZero();
@@ -244,7 +248,22 @@ class AuthenticationAuthorizationIT extends JwtTestProperties {
         assertThat(create(null, product, 1, "not-consumed").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM order_idempotency", Long.class)).isZero();
         assertThat(stock(product)).isEqualTo(1);
-        assertThat(create(alice, product, 1, "not-consumed").getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(create(admin, product, 1, "not-consumed").getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void customerCannotCreateDirectOrdersOrConsumeStockAndReceipts(boolean keyed) {
+        long product = product(1);
+        var response = create(alice, product, 1, keyed ? "customer-bypass" : null);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody().path("status").asInt()).isEqualTo(403);
+        assertThat(stock(product)).isEqualTo(1);
+        for (String table : List.of("customer_orders", "order_items", "order_idempotency",
+                "order_status_history", "order_shipping_addresses", "cod_payments")) {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class)).as(table).isZero();
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM stock_movements", Long.class)).isEqualTo(1);
     }
 
     @Test
@@ -317,6 +336,28 @@ class AuthenticationAuthorizationIT extends JwtTestProperties {
         return response.getBody().path("id").asLong();
     }
     private int stock(long product) { return jdbc.queryForObject("SELECT stock_quantity FROM product_variants WHERE product_id=?", Integer.class, product); }
+    private ResponseEntity<JsonNode> checkout(String token, long product, int quantity) {
+        // Explicit VND catalog fixture; customer orders are created through the real HTTP checkout.
+        jdbc.update("UPDATE product_variants SET price=125000,currency='VND' WHERE product_id=?", product);
+        long variant = jdbc.queryForObject("SELECT id FROM product_variants WHERE product_id=?", Long.class, product);
+        var address = call(HttpMethod.POST, "/api/me/addresses", token, Map.of(
+                "recipient", "Test Customer", "phone", "0900000000", "province", "Test Province",
+                "district", "Test District", "ward", "Test Ward", "line1", "1 Test Street", "defaultAddress", true));
+        assertThat(address.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        var cart = call(HttpMethod.POST, "/api/cart/items", token, Map.of("variantId", variant, "quantity", quantity));
+        assertThat(cart.getStatusCode()).isEqualTo(HttpStatus.OK);
+        HttpHeaders headers = headers(token);
+        headers.set("Idempotency-Key", "checkout-" + java.util.UUID.randomUUID());
+        var result = http.exchange("/api/checkout", HttpMethod.POST, new HttpEntity<>(Map.of(
+                "cartRevision", cart.getBody().path("revision").asLong(),
+                "addressId", address.getBody().path("id").asLong(), "paymentMethod", "COD"), headers), JsonNode.class);
+        assertThat(result.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        long order = result.getBody().path("order").path("id").asLong();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM order_shipping_addresses WHERE order_id=?", Long.class, order)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM cod_payments WHERE order_id=?", String.class, order)).isEqualTo("UNCOLLECTED");
+        assertThat(new BigDecimal(result.getBody().path("shippingFee").asText())).isEqualByComparingTo("30000");
+        return ResponseEntity.status(result.getStatusCode()).body(result.getBody().path("order"));
+    }
     private ResponseEntity<JsonNode> create(String token, long product, int quantity, String key) {
         HttpHeaders headers = headers(token);
         if (key != null) { headers.set("Idempotency-Key", key); }

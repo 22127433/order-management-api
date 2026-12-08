@@ -132,7 +132,7 @@ class ProductAvailabilityIT extends AuthenticatedIntegrationTest {
     void inactiveOrderFailsWithoutStockJournalOrIdempotencyWriteThenReactivationAllowsRetry() throws Exception {
         setActive(false);
         String body = "{\"items\":[{\"productId\":" + productId + ",\"quantity\":2}]}";
-        mvc.perform(post("/api/orders").header("Authorization", "Bearer " + customerToken).header("Idempotency-Key", "availability-retry")
+        mvc.perform(post("/api/orders").header("Idempotency-Key", "availability-retry")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("inactive")));
         assertThat(stock()).isEqualTo(10);
@@ -140,11 +140,11 @@ class ProductAvailabilityIT extends AuthenticatedIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM order_idempotency", Long.class)).isZero();
         assertThat(movements()).isEqualTo(1);
         setActive(true);
-        mvc.perform(post("/api/orders").header("Authorization", "Bearer " + customerToken).header("Idempotency-Key", "availability-retry")
+        mvc.perform(post("/api/orders").header("Idempotency-Key", "availability-retry")
                         .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated());
         setActive(false);
         // Replaying an already committed purchase is not a new order, even if availability later changes.
-        mvc.perform(post("/api/orders").header("Authorization", "Bearer " + customerToken).header("Idempotency-Key", "availability-retry")
+        mvc.perform(post("/api/orders").header("Idempotency-Key", "availability-retry")
                         .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk());
         assertThat(stock()).isEqualTo(8);
         assertThat(movements()).isEqualTo(2);
@@ -153,10 +153,12 @@ class ProductAvailabilityIT extends AuthenticatedIntegrationTest {
 
     @Test
     void existingOrdersRemainReadableAndCancellableWhileProductIsInactive() throws Exception {
-        String body = "{\"items\":[{\"productId\":" + productId + ",\"quantity\":2}]}";
-        mvc.perform(post("/api/orders").header("Authorization", "Bearer " + customerToken)
-                        .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated());
-        long orderId = jdbc.queryForObject("SELECT id FROM customer_orders", Long.class);
+        // A legacy CUSTOMER order remains readable after restricting the HTTP creation endpoint.
+        SecurityContextHolder.getContext().setAuthentication(new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken(
+                decoder.decode(customerToken), List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_CUSTOMER"))));
+        long orderId;
+        try { orderId = orders.create(new CreateOrderRequest(List.of(new CreateOrderRequest.Item(productId, 2)))).id(); }
+        finally { authenticateAdmin(); }
         setActive(false);
         mvc.perform(get("/api/orders/{id}", orderId).header("Authorization", "Bearer " + customerToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].productId").value(productId))

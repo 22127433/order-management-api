@@ -301,10 +301,24 @@ class OrderStatusHistoryIT extends AuthenticatedIntegrationTest {
     }
 
     private long createThroughHttp(String token) throws Exception {
-        String response = mvc.perform(post("/api/orders").header("Authorization", "Bearer " + token)
-                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(orderRequest())))
+        // Customer-owned history fixtures use the actual storefront checkout, not the ADMIN-only legacy API.
+        jdbc.update("UPDATE product_variants SET currency='VND',price=250000 WHERE product_id=?", productId);
+        long variant = jdbc.queryForObject("SELECT id FROM product_variants WHERE product_id=?", Long.class, productId);
+        var address = Map.of("recipient", "Test Customer", "phone", "0900000000", "province", "Test Province",
+                "district", "Test District", "ward", "Test Ward", "line1", "1 Test Street", "defaultAddress", true);
+        String savedAddress = mvc.perform(post("/api/me/addresses").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(address)))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        return mapper.readTree(response).path("id").asLong();
+        String cart = mvc.perform(post("/api/cart/items").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(Map.of("variantId", variant, "quantity", 2))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var request = Map.of("cartRevision", mapper.readTree(cart).path("revision").asLong(),
+                "addressId", mapper.readTree(savedAddress).path("id").asLong(), "paymentMethod", "COD");
+        String response = mvc.perform(post("/api/checkout").header("Authorization", "Bearer " + token)
+                        .header("Idempotency-Key", "history-checkout-" + java.util.UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(request)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return mapper.readTree(response).path("order").path("id").asLong();
     }
 
     private long prepareAction(String action) {

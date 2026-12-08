@@ -67,6 +67,16 @@ test('customer checkout, durable retry, admin fulfillment and ownership', async 
   )
   await page.getByRole('button', { name: /Tạo tài khoản/ }).click()
   const customer = (await (await loggedIn).json()) as { accessToken: string }
+  for (const keyed of [false, true]) {
+    const bypass = await request.post('/api/orders', {
+      headers: {
+        Authorization: `Bearer ${customer.accessToken}`,
+        ...(keyed ? { 'Idempotency-Key': randomUUID() } : {}),
+      },
+      data: { items: [{ variantId, quantity: 1 }] },
+    })
+    expect(bypass.status()).toBe(403)
+  }
   await page
     .getByRole('navigation', { name: 'Main' })
     .getByRole('link', { name: 'Tài khoản' })

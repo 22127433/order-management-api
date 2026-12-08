@@ -27,6 +27,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -50,6 +51,31 @@ class SecurityControllerTest {
     @MockitoBean private ProductService products;
     @MockitoBean private OrderService orders;
     @MockitoBean private IdempotentOrderService idempotent;
+    @Autowired private OrderController orderController;
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void customerCannotBypassCheckoutWithKeyedOrUnkeyedDirectOrder(boolean keyed) throws Exception {
+        var request = post("/api/orders").with(jwt().jwt(j -> j.subject("1"))
+                .authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"items\":[{\"variantId\":1,\"quantity\":1}]}");
+        if (keyed) { request.header("Idempotency-Key", "customer-bypass"); }
+        mvc.perform(request).andExpect(status().isForbidden()).andExpect(jsonPath("$.status").value(403));
+        verifyNoInteractions(orders, idempotent);
+    }
+
+    @Test
+    @org.springframework.security.test.context.support.WithMockUser(roles = "CUSTOMER")
+    void controllerMethodAlsoRejectsCustomerBeforeEitherCreationService() {
+        var body = new com.example.ordermanagement.order.CreateOrderRequest(List.of(
+                new com.example.ordermanagement.order.CreateOrderRequest.Item(1L, 1)));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> orderController.create(body, null))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> orderController.create(body, "customer-bypass"))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verifyNoInteractions(orders, idempotent);
+    }
 
     @ParameterizedTest
     @CsvSource({"POST,/api/products", "PUT,/api/products/1", "DELETE,/api/products/1",

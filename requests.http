@@ -1,6 +1,7 @@
 # Order Management API - VS Code REST Client
 # Run the authentication requests first, then numbered requests. Credentials are prompted, not committed.
-# CUSTOMER creates/reads its own orders. ADMIN performs catalog/inventory/lifecycle actions.
+# CUSTOMER purchases through the Website checkout examples and reads its own orders.
+# Legacy direct order examples are ADMIN only and have no shipping/COD records.
 # Named responses supply real IDs, including when the database already has data.
 # Create requests add records each time they are sent. Change baseUrl if needed.
 # Guided presentation: auth -> 01-13 -> 19/21 -> 33 + the named fulfillment retry -> 35 -> 38 -> 39 -> 42.
@@ -97,7 +98,7 @@ Content-Type: application/json
 ### 06. Create Order -> 201 + Location; total 139.79; remaining stock 18 / 9
 # @name createOrder
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -109,11 +110,11 @@ Content-Type: application/json
 
 ### 07. Get Order -> 200; status CREATED, total 139.79
 GET {{baseUrl}}/api/orders/{{orderId}}
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 
 ### 08. Validation Error -> 400; fieldErrors contains items[0].quantity
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -125,7 +126,7 @@ Content-Type: application/json
 ### 09. Insufficient Stock Error -> 409; requested 21, available 18
 # Run before cancellation. No order is created and no stock is deducted.
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -136,7 +137,7 @@ Content-Type: application/json
 
 ### 10. Duplicate Product Error -> 400; duplicate productId
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
@@ -230,7 +231,7 @@ GET {{baseUrl}}/api/products?minPrice=abc
 # @name createFulfillmentOrder
 # The order from request 06 was cancelled; do not reuse it for this sequence.
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Idempotency-Key: portfolio-fulfillment-{{keyboardId}}
 
@@ -241,7 +242,7 @@ Idempotency-Key: portfolio-fulfillment-{{keyboardId}}
 ### Retry the fulfillment creation before advancing its lifecycle -> 200, same ID, no extra stock deduction
 # @name retryFulfillmentOrder
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Idempotency-Key: portfolio-fulfillment-{{keyboardId}}
 
@@ -281,7 +282,7 @@ Authorization: Bearer {{adminToken}}
 
 ### 42. Get Delivered Order -> 200; original price, total, items, and createdAt retained
 GET {{baseUrl}}/api/orders/{{fulfillmentOrderId}}
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 
 ### 43. Verify Stock After Fulfillment -> 200; stockQuantity stays 19
 GET {{baseUrl}}/api/products/{{keyboardId}}
@@ -336,7 +337,7 @@ Content-Type: application/json
 # Change this key for a NEW intended order; retain it for retries 53-56.
 # It uses the keyboard ID so rerunning the initial product fixtures uses a different key.
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Idempotency-Key: demo-keyboard-{{keyboardId}}
 
@@ -344,7 +345,7 @@ Idempotency-Key: demo-keyboard-{{keyboardId}}
 
 ### 53. Retry Same Key and Payload -> 200; same order ID/body, stock stays 23
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Idempotency-Key: demo-keyboard-{{keyboardId}}
 
@@ -352,7 +353,7 @@ Idempotency-Key: demo-keyboard-{{keyboardId}}
 
 ### 54. Same Key With Different Quantity -> 409; no extra order or deduction
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Idempotency-Key: demo-keyboard-{{keyboardId}}
 
@@ -365,7 +366,7 @@ Authorization: Bearer {{adminToken}}
 ### 56. Retry Creation After Cancellation -> 200; original CREATED snapshot, no stock change
 # GET the order URL to see its current CANCELLED state.
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Idempotency-Key: demo-keyboard-{{keyboardId}}
 
@@ -373,7 +374,7 @@ Idempotency-Key: demo-keyboard-{{keyboardId}}
 
 ### 57. Invalid Idempotency-Key -> 400; no key reservation
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Idempotency-Key: invalid key with spaces
 
@@ -383,7 +384,7 @@ Idempotency-Key: invalid key with spaces
 # The failed key can be retried after sufficient restock, or used with corrected input.
 # A committed successful key would instead reject changed input.
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Idempotency-Key: demo-retry-after-error-{{keyboardId}}
 
@@ -409,8 +410,8 @@ Content-Type: application/json
 
 {"quantity":1,"reason":"Forbidden customer operation"}
 
-### 64. CUSTOMER repeat cancellation -> 409 (request 11 already cancelled this own order)
-# CUSTOMER may cancel its own CREATED order; foreign orders remain 404.
+### 64. CUSTOMER cannot cancel the ADMIN compatibility order -> 404
+# Owned CUSTOMER cancellation is demonstrated after Website checkout; foreign orders remain 404.
 POST {{baseUrl}}/api/orders/{{orderId}}/cancel
 Authorization: Bearer {{customerToken}}
 
@@ -516,7 +517,7 @@ Authorization: Bearer {{adminToken}}
 ### 86. Inactive Product Cannot Be Purchased -> 409; no stock/order/receipt write
 # After request 90 reactivates it, retry this same key/body to create the order.
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Idempotency-Key: availability-retry-{{keyboardId}}
 Content-Type: application/json
 
@@ -524,7 +525,7 @@ Content-Type: application/json
 
 ### 87. Existing Order Remains Readable After Product Deactivation -> 200
 GET {{baseUrl}}/api/orders/{{orderId}}
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 
 ### 88. CUSTOMER Cannot Change Availability -> 403
 PATCH {{baseUrl}}/api/products/{{keyboardId}}/availability
@@ -638,9 +639,9 @@ Content-Type: application/json
 
 {"delta":1,"reason":"Stock count correction"}
 
-### 105. CUSTOMER Read Own Order Status History -> 200; recording order, actor IDs and optional reasons
+### 105. ADMIN Read Compatibility Order History -> 200; recording order, actor IDs and optional reasons
 GET {{baseUrl}}/api/orders/{{fulfillmentOrderId}}/status-history?page=0&size=20
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 
 ### 106. ADMIN Read Any Order Status History -> 200; legacy orders can have empty/partial history
 GET {{baseUrl}}/api/orders/{{fulfillmentOrderId}}/status-history?page=0&size=2
@@ -657,7 +658,7 @@ GET {{baseUrl}}/api/orders/{{fulfillmentOrderId}}/status-history
 # @name createHistoryOrder
 # Reuse this key only for retries (200); change it for a NEW intended order.
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Idempotency-Key: history-demo-{{keyboardId}}
 
@@ -681,9 +682,9 @@ Content-Type: application/json
 
 {"reason":"Delivery confirmed by customer"}
 
-### 113. Inspect Four Committed Events -> 200; creation actor CUSTOMER, transition actor ADMIN
+### 113. Inspect Four Committed Events -> 200; creation and transition actor ADMIN
 GET {{baseUrl}}/api/orders/{{createHistoryOrder.response.body.$.id}}/status-history?page=0&size=20
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 
 ### 114. Reject Blank Transition Reason -> 400 before attempting a transition
 POST {{baseUrl}}/api/orders/{{createHistoryOrder.response.body.$.id}}/confirm
@@ -709,7 +710,7 @@ Authorization: Bearer {{adminToken}}
 # Leave this order unconfirmed. Normal default TTL is 30m. Change key for another intended purchase.
 # @name createExpiringOrder
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Idempotency-Key: expiry-demo-{{keyboardId}}
 
@@ -718,11 +719,11 @@ Idempotency-Key: expiry-demo-{{keyboardId}}
 ### 118. Inspect Current Order After Deadline + Scheduler Sweep -> 200, CANCELLED
 # Before a sweep has processed it, CREATED is valid. Confirmation can win the row lock before expiration.
 GET {{baseUrl}}/api/orders/{{createExpiringOrder.response.body.$.id}}
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 
 ### 119. Inspect SYSTEM Cancellation Event -> 200; performedById=null, reason explains expiration
 GET {{baseUrl}}/api/orders/{{createExpiringOrder.response.body.$.id}}/status-history?page=0&size=20
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 
 ### 120. Inspect Exactly One ORDER_CANCELLATION Movement for the Expired Order -> 200
 # Repeat reads freely; wait for later sweeps and verify no second restoration appears.
@@ -732,7 +733,7 @@ Authorization: Bearer {{adminToken}}
 ### 121. Retry Original Creation Key After Expiration -> 200, Original CREATED Snapshot
 # No new order/stock deduction/history. GET in 118 still shows current CANCELLED.
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{customerToken}}
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 Idempotency-Key: expiry-demo-{{keyboardId}}
 
@@ -1100,3 +1101,15 @@ X-XSRF-TOKEN: {{xsrfToken}}
 # @prompt xsrfToken Current XSRF-TOKEN cookie value
 POST {{baseUrl}}/api/auth/logout
 X-XSRF-TOKEN: {{xsrfToken}}
+
+### Website security: CUSTOMER cannot bypass checkout -> 403, no stock/receipt write
+POST {{baseUrl}}/api/orders
+Authorization: Bearer {{customerToken}}
+Idempotency-Key: customer-cannot-bypass-checkout
+Content-Type: application/json
+
+{"items":[{"variantId":{{storeVariantId}},"quantity":1}]}
+
+### Website security: CUSTOMER can read its checkout order history -> 200
+GET {{baseUrl}}/api/orders/{{storeCheckout.response.body.$.order.id}}/status-history?page=0&size=20
+Authorization: Bearer {{customerToken}}

@@ -68,6 +68,8 @@ Refresh/logout cùng family lấy PostgreSQL transaction advisory lock trước 
 
 ## 17. Ẩn nút ADMIN đã đủ chưa?
 
+CUSTOMER phải mua qua `POST /api/checkout`. API tạo đơn trực tiếp `POST /api/orders` dành riêng cho ADMIN, được chặn ở cả SecurityConfig và method của OrderController. `OrderService.create` vẫn là hàm ghi đơn dùng chung trong transaction của checkout; gắn ADMIN vào hàm này sẽ làm hỏng checkout CUSTOMER. Phân biệt API công khai với hàm nghiệp vụ nội bộ. [OrderController](src/main/java/com/example/ordermanagement/order/OrderController.java), [CheckoutService](src/main/java/com/example/ordermanagement/order/CheckoutService.java).
+
 Chưa. Router guard chỉ phục vụ UX. Backend kiểm tra role và ownership từ principal, không dùng userId client gửi để quyết định quyền. Đọc đơn/địa chỉ người khác trả 404; ADMIN vẫn xem được legacy orders không có owner. [SecurityConfig](src/main/java/com/example/ordermanagement/security/SecurityConfig.java), [CustomerService](src/main/java/com/example/ordermanagement/customer/CustomerService.java), [OrderService](src/main/java/com/example/ordermanagement/order/OrderService.java).
 
 ## 18. Database và filesystem có rollback chung không?

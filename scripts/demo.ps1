@@ -57,7 +57,7 @@ $demoCustomerEmail = 'demo-' + [guid]::NewGuid().ToString('N') + '@example.com'
 $demoCustomerPassword = 'demo-' + [guid]::NewGuid().ToString('N')
 $demoCustomer = (Invoke-DemoRequest POST '/api/auth/register' @{ email = $demoCustomerEmail; password = $demoCustomerPassword } 201).Body
 $demoCustomerToken = (Invoke-DemoRequest POST '/api/auth/login' @{ email = $demoCustomerEmail; password = $demoCustomerPassword }).Body.accessToken
-Write-Host 'Creating demo records through the local API. Each run creates one CUSTOMER, two products and two orders.'
+Write-Host 'Creating demo records through the local API. Each run creates a CUSTOMER for denial checks, two products and two ADMIN compatibility orders.'
 Write-Host 'No startup seed, direct SQL, or automatic cleanup is performed.'
 $demoRunId = [guid]::NewGuid().ToString('N').Substring(0, 8)
 $keyboard = (Invoke-DemoRequest POST '/api/products' @{
@@ -82,15 +82,19 @@ $null = Invoke-DemoRequest PUT "/api/products/$($keyboard.id)" @{
 } -ExpectedStatus 409
 
 $demoKey = 'demo-' + [guid]::NewGuid().ToString()
+$demoFrom = [uri]::EscapeDataString([DateTimeOffset]::UtcNow.ToString('o'))
 $orderBody = @{ items = @(@{ productId = $keyboard.id; quantity = 2 }, @{ productId = $mouse.id; quantity = 1 }) }
-$created = Invoke-DemoRequest POST '/api/orders' $orderBody 201 $demoKey $demoCustomerToken
-$retry = Invoke-DemoRequest POST '/api/orders' $orderBody 200 $demoKey $demoCustomerToken
+# Direct creation is administrative only; CUSTOMER must use the website checkout.
+$null = Invoke-DemoRequest POST '/api/orders' $orderBody 403 -AccessToken $demoCustomerToken
+$null = Invoke-DemoRequest POST '/api/orders' $orderBody 403 -Key 'customer-forbidden' -AccessToken $demoCustomerToken
+$created = Invoke-DemoRequest POST '/api/orders' $orderBody 201 $demoKey $demoAdminToken
+$retry = Invoke-DemoRequest POST '/api/orders' $orderBody 200 $demoKey $demoAdminToken
 if ($created.Body.id -ne $retry.Body.id -or $retry.Headers['Idempotency-Replayed'] -ne 'true' -or
-    $created.Headers['Idempotency-Replayed'] -ne 'false' -or $created.Body.userId -ne $demoCustomer.id -or
+    $created.Headers['Idempotency-Replayed'] -ne 'false' -or $created.Body.userId -ne $adminLogin.user.id -or
     [decimal]$created.Body.totalAmount -ne [decimal]139.79) {
     throw 'The idempotency replay did not match the created order.'
 }
-$null = Invoke-DemoRequest POST '/api/orders' @{ items = @(@{ productId = $keyboard.id; quantity = 1 }) } 409 $demoKey $demoCustomerToken
+$null = Invoke-DemoRequest POST '/api/orders' @{ items = @(@{ productId = $keyboard.id; quantity = 1 }) } 409 $demoKey $demoAdminToken
 $afterOrder = (Invoke-DemoRequest GET "/api/products/$($keyboard.id)").Body
 if ($afterOrder.stockQuantity -ne 18) { throw 'Expected stock 18 after keyed creation and retry.' }
 $metadataUpdated = (Invoke-DemoRequest PUT "/api/products/$($keyboard.id)" @{
@@ -100,11 +104,14 @@ $metadataUpdated = (Invoke-DemoRequest PUT "/api/products/$($keyboard.id)" @{
 if ($metadataUpdated.stockQuantity -ne 18 -or $metadataUpdated.metadataRevision -ne ($afterOrder.metadataRevision + 1)) {
     throw 'Guarded metadata PUT must preserve current stock and advance only the edit revision.'
 }
-$null = Invoke-DemoRequest GET "/api/orders/$($created.Body.id)" -AccessToken $demoCustomerToken
-$ownCreated = (Invoke-DemoRequest GET '/api/orders?status=CREATED&page=0&size=1' -AccessToken $demoCustomerToken).Body
+$null = Invoke-DemoRequest GET "/api/orders/$($created.Body.id)"
+$null = Invoke-DemoRequest GET "/api/orders/$($created.Body.id)" -ExpectedStatus 404 -AccessToken $demoCustomerToken
+$customerOrders = (Invoke-DemoRequest GET '/api/orders' -AccessToken $demoCustomerToken).Body
+if ($customerOrders.totalElements -ne 0) { throw 'CUSTOMER must not see administrative orders.' }
+$ownCreated = (Invoke-DemoRequest GET "/api/orders?status=CREATED&page=0&size=1&from=$demoFrom").Body
 if ($ownCreated.totalElements -ne 1 -or $ownCreated.content[0].id -ne $created.Body.id -or
     $ownCreated.content[0].PSObject.Properties.Name -contains 'items') {
-    throw 'Customer listing must contain its one new order as a summary without items.'
+    throw 'ADMIN listing must contain its one new order as a summary without items.'
 }
 $null = Invoke-DemoRequest GET '/api/orders' -ExpectedStatus 401 -AccessToken ''
 $null = Invoke-DemoRequest POST "/api/orders/$($created.Body.id)/confirm" -ExpectedStatus 403 -AccessToken $demoCustomerToken
@@ -117,11 +124,11 @@ for ($index = 0; $index -lt $actions.Count; $index++) {
         throw 'Lifecycle actions must advance the state without another stock deduction.'
     }
 }
-$delivered = (Invoke-DemoRequest GET "/api/orders/$($created.Body.id)" -AccessToken $demoCustomerToken).Body
+$delivered = (Invoke-DemoRequest GET "/api/orders/$($created.Body.id)").Body
 if ($delivered.status -ne 'DELIVERED') { throw 'Expected the fulfillment order to be delivered.' }
 $null = Invoke-DemoRequest POST "/api/orders/$($created.Body.id)/cancel" -ExpectedStatus 409
 $null = Invoke-DemoRequest POST "/api/orders/$($created.Body.id)/deliver" -ExpectedStatus 409
-$deliveredPage = (Invoke-DemoRequest GET '/api/orders?status=DELIVERED&page=0&size=1' -AccessToken $demoCustomerToken).Body
+$deliveredPage = (Invoke-DemoRequest GET "/api/orders?status=DELIVERED&page=0&size=1&from=$demoFrom").Body
 if ($deliveredPage.totalElements -ne 1 -or $deliveredPage.content[0].id -ne $delivered.id) { throw 'Delivered listing filter failed.' }
 
 # Availability only controls new sales. Repeating PATCH must not change inventory/history.
@@ -138,10 +145,10 @@ $inactiveHistory = (Invoke-DemoRequest GET "/api/products/$($keyboard.id)/stock-
 if ($inactiveHistory.totalElements -ne 2) { throw 'Repeated availability changes must not create inventory movements.' }
 $secondKey = 'demo-' + [guid]::NewGuid().ToString()
 $secondBody = @{ items = @(@{ productId = $keyboard.id; quantity = 1 }) }
-$null = Invoke-DemoRequest POST '/api/orders' $secondBody 409 $secondKey $demoCustomerToken
-$creationSnapshot = (Invoke-DemoRequest POST '/api/orders' $orderBody 200 $demoKey $demoCustomerToken).Body
+$null = Invoke-DemoRequest POST '/api/orders' $secondBody 409 $secondKey $demoAdminToken
+$creationSnapshot = (Invoke-DemoRequest POST '/api/orders' $orderBody 200 $demoKey $demoAdminToken).Body
 if ($creationSnapshot.status -ne 'CREATED') { throw 'A replay must retain the creation snapshot after delivery/deactivation.' }
-$retained = (Invoke-DemoRequest GET "/api/orders/$($delivered.id)" -AccessToken $demoCustomerToken).Body
+$retained = (Invoke-DemoRequest GET "/api/orders/$($delivered.id)").Body
 if ($retained.status -ne 'DELIVERED') { throw 'Existing orders must remain readable after product deactivation.' }
 
 $demoAdjustmentKey = 'demo-adjust-' + [guid]::NewGuid().ToString()
@@ -176,15 +183,15 @@ if ($positiveAdjustment.stockQuantity -ne 22 -or $positiveAdjustment.active) { t
 $reactivated = (Invoke-DemoRequest PATCH "/api/products/$($keyboard.id)/availability" @{ active = $true }).Body
 if (-not $reactivated.active -or $reactivated.stockQuantity -ne 22) { throw 'Reactivation must preserve corrected inventory.' }
 # The earlier inactive-product failure rolled back the key; the same intended order can now succeed.
-$cancellable = (Invoke-DemoRequest POST '/api/orders' $secondBody 201 $secondKey $demoCustomerToken).Body
+$cancellable = (Invoke-DemoRequest POST '/api/orders' $secondBody 201 $secondKey $demoAdminToken).Body
 $null = Invoke-DemoRequest POST "/api/orders/$($cancellable.id)/cancel"
 $null = Invoke-DemoRequest POST "/api/orders/$($cancellable.id)/cancel" -ExpectedStatus 409
-$cancelReplay = (Invoke-DemoRequest POST '/api/orders' $secondBody 200 $secondKey $demoCustomerToken).Body
+$cancelReplay = (Invoke-DemoRequest POST '/api/orders' $secondBody 200 $secondKey $demoAdminToken).Body
 if ($cancelReplay.id -ne $cancellable.id -or $cancelReplay.status -ne 'CREATED') { throw 'Cancelled order replay must retain the creation snapshot.' }
-$listed = (Invoke-DemoRequest GET '/api/orders?page=0&size=1' -AccessToken $demoCustomerToken).Body
-$secondPage = (Invoke-DemoRequest GET '/api/orders?page=1&size=1' -AccessToken $demoCustomerToken).Body
+$listed = (Invoke-DemoRequest GET "/api/orders?page=0&size=1&from=$demoFrom").Body
+$secondPage = (Invoke-DemoRequest GET "/api/orders?page=1&size=1&from=$demoFrom").Body
 if ($listed.totalElements -ne 2 -or $listed.totalPages -ne 2 -or $listed.content[0].id -ne $cancellable.id -or
-    $secondPage.content[0].id -ne $delivered.id) { throw 'Customer pagination must return its two orders in newest-first order.' }
+    $secondPage.content[0].id -ne $delivered.id) { throw 'ADMIN pagination must return its two orders in newest-first order.' }
 $null = Invoke-DemoRequest GET '/api/orders?status=DELIVERED&page=0&size=20' # ADMIN listing
 $null = Invoke-DemoRequest POST "/api/products/$($keyboard.id)/adjust-stock" @{ delta = 0; reason = 'Invalid adjustment' } 400
 $null = Invoke-DemoRequest POST "/api/products/$($keyboard.id)/adjust-stock" @{ delta = -2147483648; reason = 'Would make stock negative' } 409
@@ -214,7 +221,7 @@ $null = Invoke-DemoRequest GET "/api/products/$($keyboard.id)/stock-reconciliati
 Write-Host 'Demo completed. Inspect these IDs in Swagger UI; records remain in your local database.'
 [pscustomobject]@{
     KeyboardId = $keyboard.id
-    CustomerUserId = $created.Body.userId
+    AdministrativeOrderOwnerId = $created.Body.userId
     MouseId = $mouse.id
     CancelledOrderId = $cancellable.id
     DeliveredOrderId = $delivered.id
@@ -222,7 +229,7 @@ Write-Host 'Demo completed. Inspect these IDs in Swagger UI; records remain in y
     FinalKeyboardStock = $finalProduct.stockQuantity
     KeyboardMovementCount = $history.totalElements
     MatchingCatalogProducts = $catalog.totalElements
-    CustomerOrderCount = $listed.totalElements
+    AdministrativeOrderCount = $listed.totalElements
     ProductActive = $finalProduct.active
     MetadataRevision = $finalProduct.metadataRevision
     ReconciliationStatus = $reconciled.status

@@ -45,7 +45,7 @@ After the initial ADMIN exists, disable bootstrap, clear its password from `.env
 .\scripts\demo.ps1
 ```
 
-The script prompts for the ADMIN credential and creates a fresh CUSTOMER, two products and two orders through HTTP. Each run leaves its records for inspection. It prints statuses, IDs and assertions, not passwords or JWTs. Use only disposable local data. Swagger is at `http://localhost:8080/swagger-ui/index.html`; production Swagger remains disabled.
+The legacy API script prompts for the ADMIN credential and creates two administrative compatibility orders through HTTP. It also creates a CUSTOMER to prove that direct creation returns 403 and administrative orders are hidden. These orders intentionally have no shipping/COD records; use the website demo above for CUSTOMER checkout. Each run leaves records for inspection and prints statuses/IDs, not passwords or JWTs. Use only disposable local data. Swagger is at `http://localhost:8080/swagger-ui/index.html`; production Swagger remains disabled.
 
 For an automated fresh/populated-database check without using your local `.env` or credentials:
 
@@ -61,7 +61,7 @@ The checker requires Docker Compose with `!override` support (tested with 2.30.3
 | Time | Show | Explain |
 | --- | --- | --- |
 | 0:00–0:30 | README architecture and lifecycle | One application/database; CREATED holds deducted stock until fulfillment or cancellation. |
-| 0:30–1:10 | Demo terminal and ownership checks | CUSTOMER creates/reads its orders; ADMIN manages inventory and fulfillment. |
+| 0:30–1:10 | Demo terminal and ownership checks | ADMIN creates compatibility orders; CUSTOMER is denied direct creation and cannot read those orders. Website purchases use checkout. |
 | 1:10–1:50 | Order retry and inventory retry assertions | Reusing a key returns a stored snapshot without another deduction/movement; conflicting payload returns 409. |
 | 1:50–2:30 | Metadata revision, history and reconciliation | Guarded stale edits return 409; stock/history remain atomic; reconciliation never repairs data. |
 | 2:30–3:10 | A completed CI run, reports and concurrency test source | Show actual assertions for PostgreSQL lock waiting, rollback and one winning edit. |
