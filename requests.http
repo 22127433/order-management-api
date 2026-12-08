@@ -957,6 +957,12 @@ Content-Type: application/json
 ### Website 09. Public catalog with database filtering/pagination
 GET {{baseUrl}}/api/catalog/products?lang=en&category={{storeCategoryId}}&keyword=keyboard&minPrice=100000&maxPrice=1000000&inStock=true&page=0&size=12&sort=price,asc
 
+### Website price filter: match any eligible SKU within both inclusive bounds -> 200
+# Example: 500000/800000 VND SKUs match 700000-900000, with the full 500000-800000 range displayed.
+# For that same product, 600000-700000 matches neither SKU and excludes it.
+# inStock, if supplied, still checks the product's total eligible SKU stock.
+GET {{baseUrl}}/api/catalog/products?minPrice=700000&maxPrice=900000&page=0&size=12&sort=price,asc
+
 ### Website 10. Public detail: only sellable variants; Vietnamese fallback for missing English
 GET {{baseUrl}}/api/catalog/products/{{storeProductId}}?lang=vi
 

@@ -78,6 +78,8 @@ Không. Upload kiểm tra nội dung/kích thước, decode rồi re-encode PNG 
 
 ## 19. N+1 và index được xử lý thế nào?
 
+Bộ lọc giá storefront dùng EXISTS trên SKU active đã xác nhận VND, áp dụng cả hai biên lên cùng một SKU. Với giá 500.000/800.000, khoảng 700.000–900.000 phải khớp, khoảng trống 600.000–700.000 phải bị loại. Min/max hiển thị vẫn lấy toàn bộ SKU hợp lệ; sắp xếp theo giá thấp nhất. COUNT và page dùng chung predicate tại DB, không JOIN làm nhân bản Product. [CatalogPriceFilterIT](src/test/java/com/example/ordermanagement/integration/CatalogPriceFilterIT.java).
+
 Catalog detail tải theo nhóm thay vì một query mỗi SKU. Filtering/pagination/aggregation chạy tại DB. Query MIN giá theo Product không hưởng lợi từ standalone SKU price index như range scan đơn giản, nên V18 bỏ index đó; association indexes vẫn được giữ. EXPLAIN trong test là quan sát fixture, không phải benchmark production. [CatalogService](src/main/java/com/example/ordermanagement/product/CatalogService.java), [V18](src/main/resources/db/migration/V18__remove_unused_variant_price_index.sql), [ProductSearchIT](src/test/java/com/example/ordermanagement/integration/ProductSearchIT.java).
 
 ## 20. Em đã kiểm chứng tới đâu và còn thiếu gì?

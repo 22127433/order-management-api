@@ -21,6 +21,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers
 class ApiDocumentationIT extends com.example.ordermanagement.support.JwtTestProperties {
     @Test
+    void catalogPriceFilteringDocumentsMatchingSkuAndUnfilteredDisplayRange() {
+        JsonNode operation = specification().at("/paths/~1api~1catalog~1products/get");
+        assertThat(operation.path("description").asText()).contains("inclusive", "at least one active VND-confirmed SKU",
+                "same SKU", "full eligible minimum/maximum", "sorting uses the minimum", "product-level");
+    }
+
+    @Test
     void metadataEditTokenIsOptionalNonnegativeAndResponseRevisionIsDocumented() {
         JsonNode spec = specification();
         JsonNode request = spec.at("/components/schemas/UpdateProductRequest");

@@ -17,7 +17,9 @@ public class CatalogController {
     @GetMapping("/api/categories")
     public List<Category> categories(@RequestParam(defaultValue="vi") String lang){return catalog.categories(lang,false);}
     @GetMapping("/api/catalog/products")
-    @Operation(summary="Search storefront products",description="Database pagination and filters; lang=vi/en, price from active VND-confirmed variants")
+    @Operation(summary="Search storefront products",description="Database pagination and filters; lang=vi/en. Price bounds are inclusive: "
+            +"at least one active VND-confirmed SKU must satisfy both bounds on the same SKU. Cards show the full eligible minimum/maximum price range, "
+            +"and price sorting uses the minimum eligible price, not only matching SKU prices. inStock remains a product-level filter over eligible SKU stock.")
     public PageResponse<Card> search(@RequestParam(required=false) String keyword,@RequestParam(required=false) BigDecimal minPrice,
             @RequestParam(required=false) BigDecimal maxPrice,@RequestParam(required=false) Boolean inStock,
             @RequestParam(required=false) Long category,@RequestParam(defaultValue="vi") String lang,

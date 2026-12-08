@@ -51,7 +51,10 @@ public class CatalogService {
         language(lang);
         String filters=" WHERE (:admin OR (p.active AND EXISTS(SELECT 1 FROM product_variants a WHERE a.product_id=p.id AND a.active AND a.currency='VND') AND (c.id IS NULL OR c.active)))"
                 +" AND (:active IS NULL OR p.active=:active) AND (:category IS NULL OR p.category_id=:category) AND (:keyword IS NULL OR lower(coalesce(t.name,p.name)) LIKE :keyword ESCAPE '!')"
-                +" AND (:min IS NULL OR s.min_price>=:min) AND (:max IS NULL OR s.min_price<=:max)"
+                // Match both bounds on one eligible SKU; keep the aggregate range for display/sorting.
+                +" AND ((:min IS NULL AND :max IS NULL) OR EXISTS (SELECT 1 FROM product_variants price_sku"
+                +" WHERE price_sku.product_id=p.id AND price_sku.currency='VND' AND (:admin OR price_sku.active)"
+                +" AND (:min IS NULL OR price_sku.price>=:min) AND (:max IS NULL OR price_sku.price<=:max)))"
                 +" AND (:stock IS NULL OR (:stock AND s.stock>0) OR (NOT :stock AND s.stock=0))";
         String from="""
             FROM products p LEFT JOIN categories c ON c.id=p.category_id
